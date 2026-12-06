@@ -459,33 +459,35 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
                 </span>
               </div>
 
-              <div className="flex flex-wrap gap-2.5">
+              <div className="flex w-full flex-wrap items-center gap-2.5 sm:w-auto">
                 {!isFactura && (
                   <button
                     type="button"
                     onClick={() => onConvertPresupuestoToFactura(documento)}
-                    className="min-h-[48px] rounded-lg border border-[#1B5E91] bg-white px-4 py-2 text-base font-bold text-[#1B5E91] hover:bg-slate-50"
+                    className="min-h-[48px] w-full rounded-lg border border-[#1B5E91] bg-white px-4 py-2 text-base font-bold text-[#1B5E91] hover:bg-slate-50 sm:w-auto"
                   >
                     Convertir en Factura
                   </button>
                 )}
 
-                <button
-                  type="button"
-                  onClick={() => onDuplicateDocumento(documento)}
-                  className="min-h-[48px] rounded-lg border border-slate-300 bg-white px-4 py-2 text-base font-semibold text-slate-800 hover:bg-slate-50"
-                >
-                  Duplicar
-                </button>
+                <div className="flex w-full items-center gap-2.5 sm:w-auto">
+                  <button
+                    type="button"
+                    onClick={() => onDuplicateDocumento(documento)}
+                    className="min-h-[48px] flex-1 whitespace-nowrap rounded-lg border border-slate-300 bg-white px-4 py-2 text-base font-semibold text-slate-800 hover:bg-slate-50 sm:flex-initial"
+                  >
+                    Duplicar
+                  </button>
 
-                <button
-                  type="button"
-                  onClick={() => onRequestDeleteDocumento(documento)}
-                  className="flex min-h-[48px] items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-4 py-2 text-base font-semibold text-red-700 hover:bg-red-50"
-                >
-                  <Trash2 className="h-4 w-4 shrink-0" aria-hidden="true" />
-                  <span>Borrar documento</span>
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => onRequestDeleteDocumento(documento)}
+                    className="flex min-h-[48px] flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-300 bg-white px-4 py-2 text-base font-semibold text-red-700 hover:bg-red-50 sm:flex-initial"
+                  >
+                    <Trash2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    <span>Borrar</span>
+                  </button>
+                </div>
               </div>
             </div>
 
