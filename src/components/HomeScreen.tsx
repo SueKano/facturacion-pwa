@@ -1,0 +1,224 @@
+import React from 'react';
+import { Documento, PerfilEmpresa } from '../types';
+import {
+  formatCurrencyES,
+  formatDateES,
+  formatInvoiceNumber,
+  formatQuoteNumber
+} from '../utils/formatters';
+
+interface HomeScreenProps {
+  perfil: PerfilEmpresa;
+  documentos: Documento[];
+  clientesCount: number;
+  onNewPresupuesto: () => void;
+  onNewFactura: () => void;
+  onOpenHistorial: () => void;
+  onOpenClientes: () => void;
+  onOpenAjustes: () => void;
+  onOpenDocumento: (doc: Documento, initialTab?: 'editar' | 'preview' | 'historial') => void;
+}
+
+export const HomeScreen: React.FC<HomeScreenProps> = ({
+  perfil,
+  documentos,
+  clientesCount,
+  onNewPresupuesto,
+  onNewFactura,
+  onOpenHistorial,
+  onOpenClientes,
+  onOpenAjustes,
+  onOpenDocumento
+}) => {
+  const nextQuoteNum = formatQuoteNumber(perfil.proximo_num_presupuesto);
+  const nextInvoiceNum = formatInvoiceNumber(
+    perfil.proximo_num_factura,
+    perfil.anio_facturacion
+  );
+
+  const recentDocs = documentos.slice(0, 5);
+  const needsCompanySetup =
+    !perfil.nombre_empresa.trim() || !perfil.cif.trim();
+
+  return (
+    <main className="mx-auto max-w-4xl px-4 py-6 pb-20 space-y-6">
+      {/* Aviso de primera configuración si aún no ha rellenado sus datos fiscales */}
+      {needsCompanySetup && (
+        <section className="rounded-xl border border-amber-300 bg-amber-50 p-5 space-y-3">
+          <div>
+            <h2 className="text-lg font-bold text-amber-950 sm:text-xl">
+              Configura los datos de tu empresa
+            </h2>
+            <p className="mt-1 text-base text-amber-900">
+              Antes de enviar tu primera factura o presupuesto, introduce el nombre de tu empresa, CIF, dirección e IBAN para que aparezcan en el documento PDF.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onOpenAjustes}
+            className="min-h-[48px] rounded-lg bg-[#1B5E91] px-5 py-2.5 text-base font-bold text-white hover:bg-[#164d78]"
+          >
+            Completar datos de empresa
+          </button>
+        </section>
+      )}
+
+      {/* Acciones principales: Nuevo Presupuesto y Nueva Factura */}
+      <section className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <button
+          type="button"
+          onClick={onNewFactura}
+          className="flex min-h-[96px] w-full flex-col justify-between rounded-xl bg-[#1B5E91] p-5 text-left text-white shadow-xs transition hover:bg-[#164d78] active:scale-[0.99]"
+        >
+          <span className="text-2xl font-bold tracking-tight">
+            Nueva Factura
+          </span>
+          <span className="mt-2 text-base font-medium text-blue-100 tabular-nums">
+            Siguiente n.º {nextInvoiceNum}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={onNewPresupuesto}
+          className="flex min-h-[96px] w-full flex-col justify-between rounded-xl border border-slate-300 bg-white p-5 text-left text-slate-900 shadow-xs transition hover:border-[#1B5E91] hover:bg-slate-50 active:scale-[0.99]"
+        >
+          <span className="text-2xl font-bold tracking-tight text-[#1B5E91]">
+            Nuevo Presupuesto
+          </span>
+          <span className="mt-2 text-base font-medium text-slate-600 tabular-nums">
+            Siguiente n.º {nextQuoteNum}
+          </span>
+        </button>
+      </section>
+
+      {/* Navegación principal: Historial, Clientes, Ajustes */}
+      <section aria-label="Menú principal" className="grid grid-cols-3 gap-3">
+        <button
+          type="button"
+          onClick={onOpenHistorial}
+          className="flex min-h-[68px] flex-col justify-center rounded-xl border border-slate-200 bg-white px-4 py-3 text-left shadow-2xs transition hover:border-slate-400"
+        >
+          <span className="text-lg font-bold text-slate-900 sm:text-xl">
+            Historial
+          </span>
+          <span className="text-sm font-medium text-slate-500 tabular-nums sm:text-base">
+            {documentos.length} registros
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={onOpenClientes}
+          className="flex min-h-[68px] flex-col justify-center rounded-xl border border-slate-200 bg-white px-4 py-3 text-left shadow-2xs transition hover:border-slate-400"
+        >
+          <span className="text-lg font-bold text-slate-900 sm:text-xl">
+            Clientes
+          </span>
+          <span className="text-sm font-medium text-slate-500 tabular-nums sm:text-base">
+            {clientesCount} guardados
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={onOpenAjustes}
+          className="flex min-h-[68px] flex-col justify-center rounded-xl border border-slate-200 bg-white px-4 py-3 text-left shadow-2xs transition hover:border-slate-400"
+        >
+          <span className="text-lg font-bold text-slate-900 sm:text-xl">
+            Ajustes
+          </span>
+          <span className="text-sm font-medium text-slate-500 sm:text-base">
+            Empresa y n.º
+          </span>
+        </button>
+      </section>
+
+      {/* Documentos recientes */}
+      <section className="rounded-xl border border-slate-200 bg-white shadow-2xs overflow-hidden">
+        <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
+          <h2 className="text-lg font-bold text-slate-900 sm:text-xl">
+            Documentos recientes
+          </h2>
+          <button
+            type="button"
+            onClick={onOpenHistorial}
+            className="min-h-[48px] rounded-lg px-3 py-2 text-base font-semibold text-[#1B5E91] hover:bg-slate-50"
+          >
+            Ver todos →
+          </button>
+        </div>
+
+        {recentDocs.length === 0 ? (
+          <p className="p-8 text-center text-lg font-medium text-slate-500">
+            No hay documentos todavía.
+          </p>
+        ) : (
+          <div className="divide-y divide-slate-200">
+            {recentDocs.map((doc) => {
+              const isFactura = doc.tipo === 'factura';
+              return (
+                <div key={doc.id} className="p-4 sm:p-5 hover:bg-slate-50/60">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-2.5">
+                        <span
+                          className={`inline-block rounded-md px-2.5 py-0.5 text-sm font-bold uppercase tracking-wide tabular-nums ${
+                            isFactura
+                              ? 'bg-[#1B5E91]/10 text-[#1B5E91]'
+                              : 'bg-slate-200 text-slate-800'
+                          }`}
+                        >
+                          {isFactura ? 'Factura' : 'Presupuesto'} {doc.numero}
+                        </span>
+                        <span className="text-base font-medium text-slate-500 tabular-nums">
+                          {formatDateES(doc.fecha)}
+                        </span>
+                      </div>
+                      <h3 className="text-lg font-bold text-slate-900 sm:text-xl">
+                        {doc.cliente_snapshot.nombre || 'Cliente sin especificar'}
+                      </h3>
+                      {doc.ubicacion_obra && (
+                        <p className="text-base text-slate-600">
+                          {doc.ubicacion_obra}
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="text-right">
+                      <span className="block text-xl font-bold text-slate-900 tabular-nums sm:text-2xl">
+                        {formatCurrencyES(doc.total)}
+                      </span>
+                      <span className="text-sm font-medium text-slate-500 tabular-nums">
+                        IVA {doc.iva_porcentaje}% incl.
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Acciones rápidas: solo Editar y Ver PDF / Enviar */}
+                  <div className="mt-4 flex flex-wrap gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => onOpenDocumento(doc, 'editar')}
+                      className="min-h-[48px] flex-1 rounded-lg bg-[#1B5E91] px-4 py-2.5 text-base font-semibold text-white hover:bg-[#164d78]"
+                    >
+                      Editar
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => onOpenDocumento(doc, 'preview')}
+                      className="min-h-[48px] flex-1 rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-base font-semibold text-slate-800 hover:bg-slate-50"
+                    >
+                      Ver PDF / Enviar
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+    </main>
+  );
+};

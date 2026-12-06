@@ -1,0 +1,102 @@
+export type TipoDocumento = 'presupuesto' | 'factura';
+
+export type IvaPorcentaje = 10 | 21 | 0;
+
+export type SyncStatus = 'synced' | 'offline' | 'syncing';
+
+export interface PerfilEmpresa {
+  id: string;
+  user_id?: string;
+  nombre_empresa: string;
+  cif: string;
+  direccion: string;
+  telefonos: string;
+  email: string;
+  iban: string;
+  clausula_garantia: string;
+  logo_data_url: string | null;
+  proximo_num_factura: number;
+  proximo_num_presupuesto: number;
+  anio_facturacion: number;
+  updated_at: string;
+}
+
+export interface Cliente {
+  id: string;
+  user_id?: string;
+  nombre: string;
+  cif: string;
+  direccion: string;
+  codigo_postal: string;
+  ciudad: string;
+  telefono: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ClienteSnapshot {
+  nombre: string;
+  cif: string;
+  direccion: string;
+  codigo_postal: string;
+  ciudad: string;
+  telefono: string;
+}
+
+export interface PartidaTrabajo {
+  id: string;
+  titulo: string;
+  descripcion: string;
+  cantidad: number;
+  precio_unitario: number;
+  subtotal: number;
+  /** Texto temporal mientras el usuario escribe (permite escribir "12," o "12.") */
+  cantidad_input?: string;
+  precio_input?: string;
+}
+
+export interface TrabajoFrecuente {
+  id: string;
+  user_id?: string;
+  titulo: string;
+  descripcion: string;
+  precio_orientativo: number;
+  usos: number;
+  updated_at: string;
+}
+
+export interface Documento {
+  id: string;
+  user_id?: string;
+  tipo: TipoDocumento;
+  numero: string;
+  referencia: string;
+  fecha: string; // YYYY-MM-DD
+  ubicacion_obra: string;
+  cliente_id: string | null;
+  cliente_snapshot: ClienteSnapshot;
+  partidas: PartidaTrabajo[];
+  iva_porcentaje: IvaPorcentaje;
+  base_imponible: number;
+  iva_importe: number;
+  total: number;
+  notas: string;
+  presupuesto_origen_id?: string | null;
+  presupuesto_origen_numero?: string | null;
+  convertido_factura_id?: string | null;
+  convertido_factura_numero?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export type DeleteTargetType =
+  | 'documento'
+  | 'cliente'
+  | 'partida'
+  | 'trabajo_frecuente';
+
+export interface ConfirmDeleteRequest {
+  targetType: DeleteTargetType;
+  subtitle?: string;
+  onConfirm: () => void;
+}

@@ -1,0 +1,507 @@
+import { jsPDF } from 'jspdf';
+import { Documento, PerfilEmpresa } from '../types';
+import {
+  buildDescriptivePdfFilename,
+  formatCurrencyES,
+  formatDateES,
+  formatNumberES
+} from './formatters';
+
+/**
+ * Dibuja el isotipo arquitectónico sobrio de INSTALVERT S.L.
+ */
+function drawDefaultInstalvertLogo(
+  doc: jsPDF,
+  originX: number,
+  originY: number,
+  size: number
+) {
+  doc.setFillColor(27, 94, 145);
+  doc.roundedRect(originX, originY, size, size, 1.8, 1.8, 'F');
+
+  doc.setFillColor(255, 255, 255);
+  doc.rect(
+    originX + size * 0.18,
+    originY + size * 0.22,
+    size * 0.22,
+    size * 0.46,
+    'F'
+  );
+
+  doc.setDrawColor(27, 94, 145);
+  doc.setLineWidth(0.5);
+  for (let floorIndex = 0; floorIndex < 4; floorIndex++) {
+    const lineY = originY + size * (0.3 + floorIndex * 0.09);
+    doc.line(originX + size * 0.22, lineY, originX + size * 0.36, lineY);
+  }
+
+  doc.setFillColor(226, 232, 240);
+  doc.rect(
+    originX + size * 0.45,
+    originY + size * 0.14,
+    size * 0.24,
+    size * 0.54,
+    'F'
+  );
+
+  doc.setFillColor(56, 189, 248);
+  doc.rect(
+    originX + size * 0.74,
+    originY + size * 0.14,
+    size * 0.06,
+    size * 0.54,
+    'F'
+  );
+}
+
+/**
+ * Genera el PDF A4 oficial de INSTALVERT con estética de documento fiscal español real
+ * (bordes rectos, líneas de tabla finas, tipografía limpia y números alineados).
+ */
+export function createInstalvertPdf(documento: Documento, perfil: PerfilEmpresa): jsPDF {
+  const pdf = new jsPDF({
+    orientation: 'portrait',
+    unit: 'mm',
+    format: 'a4'
+  });
+
+  const pageWidth = 210;
+  const pageHeight = 297;
+  const margin = 15;
+  const contentWidth = pageWidth - margin * 2;
+  const isFactura = documento.tipo === 'factura';
+
+  let y = 15;
+
+  // =========================================================================
+  // 1. CABECERA: Logo a la izquierda + Bloque de datos fiscales a la derecha
+  // =========================================================================
+  const logoSize = 24;
+  let logoRendered = false;
+  if (perfil.logo_data_url && perfil.logo_data_url.startsWith('data:image/')) {
+    try {
+      const format = perfil.logo_data_url.includes('image/png') ? 'PNG' : 'JPEG';
+      pdf.addImage(perfil.logo_data_url, format, margin, y, logoSize, logoSize);
+      logoRendered = true;
+    } catch {
+      logoRendered = false;
+    }
+  }
+  if (!logoRendered) {
+    drawDefaultInstalvertLogo(pdf, margin, y, logoSize);
+  }
+
+  const rightX = pageWidth - margin;
+  pdf.setTextColor(27, 94, 145);
+  pdf.setFont('helvetica', 'bold');
+  pdf.setFontSize(12);
+  pdf.text(
+    perfil.nombre_empresa || 'Empresa',
+    rightX,
+    y + 4.5,
+    { align: 'right' }
+  );
+
+  pdf.setTextColor(15, 23, 42);
+  pdf.setFont('helvetica', 'bold');
+  pdf.setFontSize(9.5);
+  pdf.text(`CIF: ${perfil.cif}`, rightX, y + 9.8, { align: 'right' });
+
+  pdf.setFont('helvetica', 'normal');
+  pdf.setFontSize(8.8);
+  pdf.setTextColor(51, 65, 85);
+  pdf.text(perfil.direccion, rightX, y + 14.5, { align: 'right' });
+  pdf.text(`Tel.: ${perfil.telefonos}`, rightX, y + 19, { align: 'right' });
+  pdf.text(`Email: ${perfil.email}`, rightX, y + 23.5, { align: 'right' });
+
+  y += 28.5;
+
+  // Línea divisoria sobria
+  pdf.setDrawColor(27, 94, 145);
+  pdf.setLineWidth(0.6);
+  pdf.line(margin, y, pageWidth - margin, y);
+  y += 4.5;
+
+  // =========================================================================
+  // 2. METADATOS Y CLIENTE (Cajas rectas de factura formal)
+  // =========================================================================
+  pdf.setFillColor(248, 250, 252);
+  pdf.setDrawColor(148, 163, 184);
+  pdf.setLineWidth(0.3);
+  pdf.rect(margin, y, contentWidth, 9.5, 'FD');
+
+  pdf.setTextColor(15, 23, 42);
+  pdf.setFont('helvetica', 'bold');
+  pdf.setFontSize(9.2);
+  const refText = documento.referencia?.trim()
+    ? `REF.: ${documento.referencia.trim()}`
+    : `REF.: ${documento.ubicacion_obra || 'TRABAJOS VERTICALES Y REFORMAS'}`;
+  pdf.text(refText.slice(0, 68), margin + 3.5, y + 6.3);
+
+  const labelNum = isFactura ? 'N.º FACTURA:' : 'N.º PRESUPUESTO:';
+  pdf.setTextColor(27, 94, 145);
+  pdf.setFontSize(10);
+  pdf.text(`${labelNum} ${documento.numero}`, pageWidth - margin - 3.5, y + 6.3, {
+    align: 'right'
+  });
+
+  y += 11.5;
+
+  // Caja dividida en 2 columnas: Cliente (izquierda) | Fecha (derecha)
+  const clientBoxHeight = 25;
+  const colSplitX = margin + contentWidth * 0.74;
+
+  pdf.setFillColor(255, 255, 255);
+  pdf.setDrawColor(148, 163, 184);
+  pdf.setLineWidth(0.3);
+  pdf.rect(margin, y, contentWidth, clientBoxHeight, 'FD');
+  pdf.line(colSplitX, y, colSplitX, y + clientBoxHeight);
+
+  const cli = documento.cliente_snapshot;
+  pdf.setTextColor(100, 116, 139);
+  pdf.setFont('helvetica', 'bold');
+  pdf.setFontSize(7.8);
+  pdf.text('CLIENTE', margin + 3.5, y + 4.8);
+
+  pdf.setTextColor(15, 23, 42);
+  pdf.setFont('helvetica', 'bold');
+  pdf.setFontSize(9.8);
+  pdf.text(cli.nombre || 'Cliente / Comunidad de Propietarios', margin + 3.5, y + 9.8);
+
+  pdf.setFont('helvetica', 'normal');
+  pdf.setFontSize(8.8);
+  pdf.setTextColor(30, 41, 59);
+  const cifAndTel = [
+    cli.cif ? `CIF/NIF: ${cli.cif}` : '',
+    cli.telefono ? `Tel.: ${cli.telefono}` : ''
+  ]
+    .filter(Boolean)
+    .join('   ·   ');
+  if (cifAndTel) {
+    pdf.text(cifAndTel, margin + 3.5, y + 15);
+  }
+  const cpCiudad = [cli.codigo_postal, cli.ciudad].filter(Boolean).join(' ');
+  const fullAddr = [cli.direccion, cpCiudad].filter(Boolean).join(' - ');
+  if (fullAddr) {
+    pdf.text(`Dirección: ${fullAddr}`, margin + 3.5, y + 20.2);
+  }
+
+  const dateCenterX = colSplitX + (pageWidth - margin - colSplitX) / 2;
+  pdf.setTextColor(100, 116, 139);
+  pdf.setFont('helvetica', 'bold');
+  pdf.setFontSize(7.8);
+  pdf.text('FECHA', dateCenterX, y + 7.5, { align: 'center' });
+
+  pdf.setTextColor(15, 23, 42);
+  pdf.setFont('helvetica', 'bold');
+  pdf.setFontSize(11);
+  pdf.text(formatDateES(documento.fecha), dateCenterX, y + 16, { align: 'center' });
+
+  y += clientBoxHeight + 6;
+
+  // =========================================================================
+  // 3. CUERPO: Encabezado centrado subrayado + Ubicación + Tabla de partidas
+  // =========================================================================
+  const bodyHeading = isFactura ? 'TRABAJOS REALIZADOS' : 'PRESUPUESTO DE TRABAJOS';
+  pdf.setTextColor(15, 23, 42);
+  pdf.setFont('helvetica', 'bold');
+  pdf.setFontSize(11);
+  pdf.text(bodyHeading, pageWidth / 2, y, { align: 'center' });
+
+  const headingWidth = pdf.getTextWidth(bodyHeading);
+  pdf.setDrawColor(15, 23, 42);
+  pdf.setLineWidth(0.45);
+  pdf.line(
+    pageWidth / 2 - headingWidth / 2,
+    y + 1.2,
+    pageWidth / 2 + headingWidth / 2,
+    y + 1.2
+  );
+
+  y += 5.5;
+
+  const ubicacion =
+    documento.ubicacion_obra?.trim() ||
+    [cli.direccion, [cli.codigo_postal, cli.ciudad].filter(Boolean).join(' ')]
+      .filter(Boolean)
+      .join(', ');
+
+  if (ubicacion) {
+    pdf.setFillColor(248, 250, 252);
+    pdf.setDrawColor(148, 163, 184);
+    pdf.setLineWidth(0.25);
+    pdf.rect(margin, y, contentWidth, 7.5, 'FD');
+    pdf.setTextColor(15, 23, 42);
+    pdf.setFont('helvetica', 'bold');
+    pdf.setFontSize(8.5);
+    pdf.text('UBICACIÓN DE LA OBRA: ', margin + 3, y + 5.1);
+    const labelW = pdf.getTextWidth('UBICACIÓN DE LA OBRA: ');
+    pdf.setFont('helvetica', 'normal');
+    pdf.text(ubicacion.slice(0, 85), margin + 3 + labelW, y + 5.1);
+    y += 9.5;
+  }
+
+  const colConceptoX = margin + 3;
+  const colCantX = margin + contentWidth - 54;
+  const colPrecioX = margin + contentWidth - 27;
+  const colSubtotalX = pageWidth - margin - 3;
+
+  const drawTableHeader = (topY: number) => {
+    pdf.setFillColor(27, 94, 145);
+    pdf.rect(margin, topY, contentWidth, 7.5, 'F');
+    pdf.setTextColor(255, 255, 255);
+    pdf.setFont('helvetica', 'bold');
+    pdf.setFontSize(8.3);
+    pdf.text('DESCRIPCIÓN DE LOS TRABAJOS', colConceptoX, topY + 5.1);
+    pdf.text('CANT.', colCantX, topY + 5.1, { align: 'right' });
+    pdf.text('PRECIO', colPrecioX, topY + 5.1, { align: 'right' });
+    pdf.text('IMPORTE', colSubtotalX, topY + 5.1, { align: 'right' });
+    return topY + 7.5;
+  };
+
+  y = drawTableHeader(y);
+
+  const descMaxWidth = contentWidth - 65;
+
+  documento.partidas.forEach((partida, idx) => {
+    const titleText = (partida.titulo || `Trabajo ${idx + 1}`).toUpperCase();
+    const titleLines = pdf.splitTextToSize(titleText, descMaxWidth) as string[];
+    const descLines = partida.descripcion?.trim()
+      ? (pdf.splitTextToSize(partida.descripcion.trim(), descMaxWidth) as string[])
+      : [];
+
+    const rowHeight = Math.max(
+      10,
+      titleLines.length * 4.3 + (descLines.length > 0 ? descLines.length * 4 + 1.5 : 0) + 4.5
+    );
+
+    if (y + rowHeight > pageHeight - 72) {
+      pdf.addPage();
+      y = 16;
+      y = drawTableHeader(y);
+    }
+
+    pdf.setDrawColor(180, 190, 205);
+    pdf.setLineWidth(0.25);
+    pdf.rect(margin, y, contentWidth, rowHeight, 'S');
+
+    pdf.setTextColor(15, 23, 42);
+    pdf.setFont('helvetica', 'bold');
+    pdf.setFontSize(9);
+    pdf.text(titleLines, colConceptoX, y + 4.8);
+
+    if (descLines.length > 0) {
+      pdf.setTextColor(51, 65, 85);
+      pdf.setFont('helvetica', 'normal');
+      pdf.setFontSize(8.4);
+      pdf.text(descLines, colConceptoX, y + 4.8 + titleLines.length * 4.3 + 0.6);
+    }
+
+    pdf.setTextColor(15, 23, 42);
+    pdf.setFont('helvetica', 'normal');
+    pdf.setFontSize(9);
+    pdf.text(formatNumberES(partida.cantidad, false), colCantX, y + 5.5, { align: 'right' });
+    pdf.text(formatCurrencyES(partida.precio_unitario), colPrecioX, y + 5.5, {
+      align: 'right'
+    });
+
+    pdf.setFont('helvetica', 'bold');
+    pdf.text(formatCurrencyES(partida.subtotal), colSubtotalX, y + 5.5, { align: 'right' });
+
+    y += rowHeight;
+  });
+
+  if (documento.notas?.trim()) {
+    const noteLines = pdf.splitTextToSize(documento.notas.trim(), contentWidth - 7) as string[];
+    const noteBoxH = noteLines.length * 4.2 + 5;
+    if (y + noteBoxH > pageHeight - 65) {
+      pdf.addPage();
+      y = 18;
+    }
+    y += 2.5;
+    pdf.setFillColor(248, 250, 252);
+    pdf.setDrawColor(180, 190, 205);
+    pdf.rect(margin, y, contentWidth, noteBoxH, 'FD');
+    pdf.setTextColor(51, 65, 85);
+    pdf.setFont('helvetica', 'normal');
+    pdf.setFontSize(8.4);
+    pdf.text(noteLines, margin + 3.5, y + 4.4);
+    y += noteBoxH;
+  }
+
+  // =========================================================================
+  // 4. TOTALES, GARANTÍA, IBAN Y FIRMA
+  // =========================================================================
+  if (y > pageHeight - 68) {
+    pdf.addPage();
+    y = 20;
+  } else {
+    y += 5;
+  }
+
+  const totalsWidth = 84;
+  const totalsX = pageWidth - margin - totalsWidth;
+  const totalsHeight = 23.5;
+
+  pdf.setFillColor(255, 255, 255);
+  pdf.setDrawColor(148, 163, 184);
+  pdf.setLineWidth(0.35);
+  pdf.rect(totalsX, y, totalsWidth, totalsHeight, 'FD');
+
+  const labelImporteBase = isFactura ? 'Importe de la factura:' : 'Importe del presupuesto:';
+  pdf.setTextColor(30, 41, 59);
+  pdf.setFont('helvetica', 'normal');
+  pdf.setFontSize(9);
+  pdf.text(labelImporteBase, totalsX + 3.5, y + 6);
+  pdf.setFont('helvetica', 'bold');
+  pdf.text(formatCurrencyES(documento.base_imponible), totalsX + totalsWidth - 3.5, y + 6, {
+    align: 'right'
+  });
+
+  pdf.setFont('helvetica', 'normal');
+  pdf.text(`IVA (${documento.iva_porcentaje}%):`, totalsX + 3.5, y + 12);
+  pdf.setFont('helvetica', 'bold');
+  pdf.text(formatCurrencyES(documento.iva_importe), totalsX + totalsWidth - 3.5, y + 12, {
+    align: 'right'
+  });
+
+  pdf.setFillColor(27, 94, 145);
+  pdf.rect(totalsX, y + 15, totalsWidth, 8.5, 'F');
+  pdf.setTextColor(255, 255, 255);
+  pdf.setFont('helvetica', 'bold');
+  pdf.setFontSize(10);
+  pdf.text('Total, IVA incluido:', totalsX + 3.5, y + 20.8);
+  pdf.text(formatCurrencyES(documento.total), totalsX + totalsWidth - 3.5, y + 20.8, {
+    align: 'right'
+  });
+
+  // Caja FIRMA LA EMPRESA
+  const firmaBoxW = 72;
+  pdf.setDrawColor(148, 163, 184);
+  pdf.setLineWidth(0.3);
+  pdf.rect(margin, y, firmaBoxW, totalsHeight, 'S');
+  pdf.setTextColor(71, 85, 105);
+  pdf.setFont('helvetica', 'bold');
+  pdf.setFontSize(8);
+  pdf.text('FIRMA LA EMPRESA', margin + firmaBoxW / 2, y + 5, { align: 'center' });
+  pdf.setTextColor(100, 116, 139);
+  pdf.setFont('helvetica', 'normal');
+  pdf.setFontSize(7.5);
+  pdf.text(
+    `${perfil.nombre_empresa || 'La empresa'}${perfil.cif ? ` · ${perfil.cif}` : ''}`,
+    margin + firmaBoxW / 2,
+    y + 21,
+    {
+      align: 'center'
+    }
+  );
+
+  y += totalsHeight + 5.5;
+
+  // Cláusula de garantía (solo en facturas) + IBAN
+  const boxHeight = isFactura ? 14.5 : 9.5;
+  pdf.setFillColor(248, 250, 252);
+  pdf.setDrawColor(180, 190, 205);
+  pdf.rect(margin, y, contentWidth, boxHeight, 'FD');
+
+  if (isFactura) {
+    pdf.setTextColor(15, 23, 42);
+    pdf.setFont('helvetica', 'bold');
+    pdf.setFontSize(9);
+    const garantiaText =
+      perfil.clausula_garantia || 'Esta Factura Garantiza el trabajo realizado por 3 años.';
+    pdf.text(garantiaText, pageWidth / 2, y + 5.6, { align: 'center' });
+  }
+
+  pdf.setTextColor(27, 94, 145);
+  pdf.setFont('helvetica', 'bold');
+  pdf.setFontSize(9.5);
+  pdf.text(
+    `NÚMERO DE CUENTA DE TRANSFERENCIAS - ${perfil.iban}`,
+    pageWidth / 2,
+    isFactura ? y + 11.8 : y + 6.2,
+    { align: 'center' }
+  );
+
+  // Pie de página centrado + número de página en todas las páginas
+  const totalPages = pdf.getNumberOfPages();
+  const footerY = pageHeight - 10;
+  for (let pageNum = 1; pageNum <= totalPages; pageNum++) {
+    pdf.setPage(pageNum);
+    pdf.setDrawColor(203, 213, 225);
+    pdf.setLineWidth(0.25);
+    pdf.line(margin, footerY - 3.8, pageWidth - margin, footerY - 3.8);
+    pdf.setTextColor(100, 116, 139);
+    pdf.setFont('helvetica', 'normal');
+    pdf.setFontSize(7.8);
+    pdf.text(
+      `${perfil.nombre_empresa} · CIF: ${perfil.cif} · ${perfil.direccion} · Tel: ${perfil.telefonos}`,
+      pageWidth / 2 - 6,
+      footerY,
+      { align: 'center' }
+    );
+    pdf.text(`${pageNum}/${totalPages}`, pageWidth - margin, footerY, {
+      align: 'right'
+    });
+  }
+
+  return pdf;
+}
+
+export function printInstalvertPdf(documento: Documento, perfil: PerfilEmpresa): void {
+  const pdf = createInstalvertPdf(documento, perfil);
+  pdf.autoPrint();
+  const blobUrl = pdf.output('bloburl');
+  const win = window.open(blobUrl, '_blank');
+  if (!win) {
+    window.print();
+  }
+}
+
+export function downloadInstalvertPdf(documento: Documento, perfil: PerfilEmpresa): string {
+  const pdf = createInstalvertPdf(documento, perfil);
+  const filename = buildDescriptivePdfFilename(documento);
+  pdf.save(filename);
+  return filename;
+}
+
+export async function shareOrDownloadInstalvertPdf(
+  documento: Documento,
+  perfil: PerfilEmpresa
+): Promise<{ method: 'shared' | 'downloaded' | 'cancelled'; filename: string }> {
+  const pdf = createInstalvertPdf(documento, perfil);
+  const filename = buildDescriptivePdfFilename(documento);
+  const blob = pdf.output('blob');
+  const file = new File([blob], filename, { type: 'application/pdf' });
+
+  const tipoLabel = documento.tipo === 'factura' ? 'Factura' : 'Presupuesto';
+  const companyLabel = perfil.nombre_empresa || 'Servicios y Reformas';
+  const shareTitle = `${tipoLabel} ${documento.numero} - ${companyLabel}`;
+  const shareText = `Adjunto ${tipoLabel} ${documento.numero} de ${companyLabel} (${
+    documento.cliente_snapshot.nombre || 'Cliente'
+  }) por importe de ${formatCurrencyES(documento.total)}.`;
+
+  if (
+    typeof navigator !== 'undefined' &&
+    typeof navigator.share === 'function' &&
+    typeof navigator.canShare === 'function'
+  ) {
+    try {
+      if (navigator.canShare({ files: [file] })) {
+        await navigator.share({
+          title: shareTitle,
+          text: shareText,
+          files: [file]
+        });
+        return { method: 'shared', filename };
+      }
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        return { method: 'cancelled', filename };
+      }
+    }
+  }
+
+  pdf.save(filename);
+  return { method: 'downloaded', filename };
+}

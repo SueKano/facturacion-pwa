@@ -1,0 +1,404 @@
+import { Documento, PartidaTrabajo, PerfilEmpresa } from '../types';
+
+/**
+ * Redondea siempre a 2 decimales evitando errores de coma flotante en JavaScript.
+ */
+export function round2(num: number): number {
+  if (!Number.isFinite(num)) return 0;
+  return Math.round((num + Number.EPSILON) * 100) / 100;
+}
+
+/**
+ * Convierte cualquier entrada de teclado móvil o escritorio (con coma o punto)
+ * en un número decimal válido.
+ * Ejemplos soportados:
+ * - "125,50" -> 125.5
+ * - "125.50" -> 125.5
+ * - "1.250,50" -> 1250.5
+ * - "1,250.50" -> 1250.5
+ */
+export function parseDecimalInput(raw: string | number | undefined | null): number {
+  if (typeof raw === 'number') {
+    return Number.isFinite(raw) ? round2(raw) : 0;
+  }
+  if (!raw) return 0;
+
+  let cleaned = String(raw)
+    .trim()
+    .replace(/[€$\s]/g, '');
+
+  if (!cleaned) return 0;
+
+  const hasComma = cleaned.includes(',');
+  const hasDot = cleaned.includes('.');
+
+  if (hasComma && hasDot) {
+    // Si tiene ambos, el último símbolo es el separador decimal
+    const lastComma = cleaned.lastIndexOf(',');
+    const lastDot = cleaned.lastIndexOf('.');
+    if (lastComma > lastDot) {
+      // Formato español: 1.250,50
+      cleaned = cleaned.replace(/\./g, '').replace(',', '.');
+    } else {
+      // Formato inglés: 1,250.50
+      cleaned = cleaned.replace(/,/g, '');
+    }
+  } else if (hasComma) {
+    // Reemplazar coma por punto decimal
+    const parts = cleaned.split(',');
+    if (parts.length > 2) {
+      const decimal = parts.pop();
+      cleaned = parts.join('') + '.' + decimal;
+    } else {
+      cleaned = cleaned.replace(',', '.');
+    }
+  } else if (hasDot) {
+    const parts = cleaned.split('.');
+    if (parts.length > 2) {
+      const decimal = parts.pop();
+      cleaned = parts.join('') + '.' + decimal;
+    }
+  }
+
+  const parsed = parseFloat(cleaned);
+  return Number.isFinite(parsed) ? round2(parsed) : 0;
+}
+
+/**
+ * Formatea un número en euros con formato español estricto: "2.753,50 €"
+ */
+export function formatCurrencyES(amount: number): string {
+  const safe = round2(amount || 0);
+  const isNegative = safe < 0;
+  const abs = Math.abs(safe);
+  const [intPart, decPart] = abs.toFixed(2).split('.');
+  const intWithThousands = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  return `${isNegative ? '-' : ''}${intWithThousands},${decPart} €`;
+}
+
+/**
+ * Formatea un número con coma decimal en español sin el símbolo € (para tablas o inputs)
+ */
+export function formatNumberES(amount: number, forceTwoDecimals = true): string {
+  const safe = round2(amount || 0);
+  if (!forceTwoDecimals && Number.isInteger(safe)) {
+    return String(safe);
+  }
+  const [intPart, decPart] = safe.toFixed(2).split('.');
+  const intWithThousands = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  return `${intWithThousands},${decPart}`;
+}
+
+/**
+ * Formatea un valor numérico para mostrar en un input editable con coma española
+ */
+export function formatEditableDecimal(amount: number): string {
+  const safe = round2(amount || 0);
+  if (safe === 0) return '';
+  if (Number.isInteger(safe)) return String(safe);
+  return String(safe).replace('.', ',');
+}
+
+/**
+ * Convierte fecha ISO "YYYY-MM-DD" a formato español "DD-MM-YYYY" (ej. 23-11-2026)
+ */
+export function formatDateES(isoDate: string): string {
+  if (!isoDate) return '';
+  const parts = isoDate.split('T')[0].split('-');
+  if (parts.length !== 3) return isoDate;
+  return `${parts[2]}-${parts[1]}-${parts[0]}`;
+}
+
+/**
+ * Devuelve la fecha actual en formato YYYY-MM-DD local
+ */
+export function getTodayISO(): string {
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, '0');
+  const day = String(now.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+/**
+ * Recalcula todas las partidas, base imponible, IVA y total de un documento
+ */
+export function calculateDocumentTotals(
+  partidas: PartidaTrabajo[],
+  ivaPorcentaje: number
+): {
+  partidasActualizadas: PartidaTrabajo[];
+  base_imponible: number;
+  iva_importe: number;
+  total: number;
+} {
+  const partidasActualizadas = partidas.map((partida) => {
+    const cantidad = round2(partida.cantidad >= 0 ? partida.cantidad : 0);
+    const precio_unitario = round2(partida.precio_unitario >= 0 ? partida.precio_unitario : 0);
+    const subtotal = round2(cantidad * precio_unitario);
+    return {
+      ...partida,
+      cantidad,
+      precio_unitario,
+      subtotal
+    };
+  });
+
+  const base_imponible = round2(
+    partidasActualizadas.reduce((acc, item) => acc + item.subtotal, 0)
+  );
+  const iva_importe = round2(base_imponible * (ivaPorcentaje / 100));
+  const total = round2(base_imponible + iva_importe);
+
+  return {
+    partidasActualizadas,
+    base_imponible,
+    iva_importe,
+    total
+  };
+}
+
+/**
+ * Genera el número de factura oficial (ej. "185/2026" o "001/2027")
+ */
+export function formatInvoiceNumber(counter: number, year: number): string {
+  const padded = String(Math.max(1, counter)).padStart(3, '0');
+  return `${padded}/${year}`;
+}
+
+/**
+ * Genera el número de presupuesto oficial (ej. "PRE-1421")
+ */
+export function formatQuoteNumber(counter: number): string {
+  return `PRE-${String(Math.max(1, counter)).padStart(3, '0')}`;
+}
+
+/**
+ * Verifica si ha cambiado el año natural y reinicia automáticamente el contador de facturas a 1 (001/NuevoAño)
+ */
+export function ensureCurrentYearProfile(perfil: PerfilEmpresa): {
+  perfil: PerfilEmpresa;
+  changed: boolean;
+} {
+  const currentYear = new Date().getFullYear();
+  if (perfil.anio_facturacion !== currentYear) {
+    return {
+      perfil: {
+        ...perfil,
+        anio_facturacion: currentYear,
+        proximo_num_factura: 1,
+        updated_at: new Date().toISOString()
+      },
+      changed: true
+    };
+  }
+  return { perfil, changed: false };
+}
+
+/**
+ * Construye un nombre de archivo PDF limpio y descriptivo:
+ * Ej: "Factura_185-2026_Comunidad_Blas_Cabrera.pdf"
+ */
+export function buildDescriptivePdfFilename(doc: Documento): string {
+  const prefijo = doc.tipo === 'factura' ? 'Factura' : 'Presupuesto';
+  const numClean = (doc.numero || '001')
+    .trim()
+    .replace(/[/\\:*?"<>|\s]+/g, '-');
+
+  const rawClient =
+    doc.cliente_snapshot?.nombre || doc.ubicacion_obra || 'Documento';
+
+  const clientClean = rawClient
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-zA-Z0-9\s_-]/g, '')
+    .trim()
+    .replace(/\s+/g, '_')
+    .slice(0, 42);
+
+  return `${prefijo}_${numClean}${clientClean ? '_' + clientClean : ''}.pdf`;
+}
+
+/**
+ * Normaliza un CIF, NIF o NIE español al perder el foco (onBlur):
+ * - Convierte a mayúsculas y elimina espacios innecesarios.
+ * - Si es un CIF (Letra + 8 caracteres), formatea con guion corporativo: "H-28451292".
+ * - Si es un DNI/NIE, lo deja limpio en mayúsculas: "12345678Z".
+ */
+export function normalizeSpanishTaxId(raw: string): string {
+  if (!raw) return '';
+  const cleaned = raw.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (!cleaned) return raw.trim().toUpperCase();
+
+  // Formato CIF: Letra inicial + 7 dígitos + carácter de control
+  if (/^[ABCDEFGHJNPQRSUVW]\d{7}[0-9A-J]$/.test(cleaned)) {
+    return `${cleaned[0]}-${cleaned.slice(1)}`;
+  }
+
+  // Si empieza por letra de CIF seguida de números (aunque esté incompleto), mantener guion tras la letra
+  if (/^[ABCDEFGHJNPQRSUVW]\d+$/.test(cleaned) && cleaned.length > 1) {
+    return `${cleaned[0]}-${cleaned.slice(1)}`;
+  }
+
+  return cleaned;
+}
+
+/**
+ * Valida de forma no bloqueante un CIF, NIF o NIE español y devuelve un mensaje
+ * profesional si detecta que está incompleto o que el dígito de control no coincide.
+ */
+export function validateSpanishTaxId(
+  raw: string,
+  options: { requireForInvoice?: boolean } = {}
+): { isValid: boolean; warning: string | null } {
+  const cleaned = (raw || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+
+  if (!cleaned) {
+    if (options.requireForInvoice) {
+      return {
+        isValid: false,
+        warning:
+          'Para facturas oficiales se recomienda indicar el CIF o NIF del cliente.'
+      };
+    }
+    return { isValid: true, warning: null };
+  }
+
+  if (cleaned.length !== 9) {
+    return {
+      isValid: false,
+      warning: `CIF o NIF incompleto (${cleaned.length} de 9 caracteres; ejemplo válido: H-28119345).`
+    };
+  }
+
+  const dniLetters = 'TRWAGMYFPDXBNJZSQVHLCKE';
+
+  // 1. Comprobación de DNI (8 números + 1 letra)
+  if (/^\d{8}[A-Z]$/.test(cleaned)) {
+    const num = parseInt(cleaned.slice(0, 8), 10);
+    const expectedLetter = dniLetters[num % 23];
+    if (cleaned[8] !== expectedLetter) {
+      return {
+        isValid: false,
+        warning:
+          'La letra final del NIF no coincide con los números (por ejemplo: 12345678Z). Revise los datos.'
+      };
+    }
+    return { isValid: true, warning: null };
+  }
+
+  // 2. Comprobación de NIE (X/Y/Z + 7 números + 1 letra)
+  if (/^[XYZ]\d{7}[A-Z]$/.test(cleaned)) {
+    const prefixMap: Record<string, string> = { X: '0', Y: '1', Z: '2' };
+    const num = parseInt(prefixMap[cleaned[0]] + cleaned.slice(1, 8), 10);
+    const expectedLetter = dniLetters[num % 23];
+    if (cleaned[8] !== expectedLetter) {
+      return {
+        isValid: false,
+        warning:
+          'La letra final del NIE no coincide con los números (por ejemplo: X1234567L). Revise los datos.'
+      };
+    }
+    return { isValid: true, warning: null };
+  }
+
+  // 3. Comprobación de CIF (Letra de entidad + 7 dígitos + control)
+  if (/^[ABCDEFGHJNPQRSUVW]\d{7}[0-9A-J]$/.test(cleaned)) {
+    const digits = cleaned.slice(1, 8);
+    const control = cleaned[8];
+
+    let sumEven = 0;
+    let sumOdd = 0;
+
+    for (let index = 0; index < 7; index++) {
+      const digit = parseInt(digits[index], 10);
+      if ((index + 1) % 2 === 0) {
+        sumEven += digit;
+      } else {
+        const doubled = digit * 2;
+        sumOdd += Math.floor(doubled / 10) + (doubled % 10);
+      }
+    }
+
+    const total = sumEven + sumOdd;
+    const unitDigit = total % 10;
+    const expectedDigit = unitDigit === 0 ? 0 : 10 - unitDigit;
+    const expectedLetter = 'JABCDEFGHI'[expectedDigit];
+
+    if (control !== String(expectedDigit) && control !== expectedLetter) {
+      return {
+        isValid: false,
+        warning:
+          'Este CIF no parece válido: revise el número o el último carácter (por ejemplo: H-28451292).'
+      };
+    }
+
+    return { isValid: true, warning: null };
+  }
+
+  return {
+    isValid: false,
+    warning:
+      'El formato no corresponde a un CIF o NIF válido (por ejemplo: H-28119345 o 12345678Z).'
+  };
+}
+
+/**
+ * Formatea uno o varios teléfonos españoles en bloques legibles (ej. "628 801 351")
+ * respetando si el usuario introduce dos números separados por guion o barra.
+ */
+export function normalizeSpanishPhone(raw: string): string {
+  if (!raw) return '';
+  const parts = raw.split(/\s*[-/]\s*/);
+
+  const formattedParts = parts.map((part) => {
+    const trimmed = part.trim();
+    if (!trimmed) return '';
+    const digitsOnly = trimmed.replace(/\s+/g, '').replace(/^\+34/, '');
+    if (/^\d{9}$/.test(digitsOnly)) {
+      return `${digitsOnly.slice(0, 3)} ${digitsOnly.slice(3, 6)} ${digitsOnly.slice(6, 9)}`;
+    }
+    return trimmed;
+  });
+
+  return formattedParts.filter(Boolean).join(' - ');
+}
+
+/**
+ * Valida de forma no bloqueante uno o varios teléfonos españoles.
+ */
+export function validateSpanishPhone(raw: string): {
+  isValid: boolean;
+  warning: string | null;
+} {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return { isValid: true, warning: null };
+
+  const segments = trimmed.split(/\s*[-/]\s*/).filter(Boolean);
+
+  for (const segment of segments) {
+    // Extraer dígitos ignorando prefijo +34 y notas entre paréntesis
+    const withoutNotes = segment.replace(/\([^)]*\)/g, '').trim();
+    const digits = withoutNotes.replace(/^\+34\s*/, '').replace(/\D/g, '');
+
+    if (digits.length === 0) continue;
+
+    if (digits.length !== 9) {
+      return {
+        isValid: false,
+        warning: `Longitud inusual (${digits.length} dígitos). Los teléfonos en España constan de 9 dígitos.`
+      };
+    }
+
+    if (!/^[6789]/.test(digits)) {
+      return {
+        isValid: false,
+        warning:
+          'El número indicado no comienza por 6, 7, 8 o 9. Verifique que el teléfono sea correcto.'
+      };
+    }
+  }
+
+  return { isValid: true, warning: null };
+}
+
