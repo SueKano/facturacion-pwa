@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Download, Printer, Share2 } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Download, Printer, Share2, ZoomIn, ZoomOut } from 'lucide-react';
 import { Documento, PerfilEmpresa } from '../types';
 import {
   buildDescriptivePdfFilename,
@@ -13,6 +13,9 @@ import {
   shareOrDownloadInstalvertPdf
 } from '../utils/pdfGenerator';
 
+const A4_WIDTH_PX = 794;
+const A4_MIN_HEIGHT_PX = 1123;
+
 interface A4DocumentPreviewProps {
   documento: Documento;
   perfil: PerfilEmpresa;
@@ -24,9 +27,40 @@ export const A4DocumentPreview: React.FC<A4DocumentPreviewProps> = ({
 }) => {
   const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
   const [sharing, setSharing] = useState(false);
+  const [isZoomed, setIsZoomed] = useState(false);
+  const [fitScale, setFitScale] = useState(1);
+  const [sheetHeight, setSheetHeight] = useState(A4_MIN_HEIGHT_PX);
+
+  const viewportRef = useRef<HTMLDivElement | null>(null);
+  const sheetRef = useRef<HTMLDivElement | null>(null);
 
   const isFactura = documento.tipo === 'factura';
   const pdfFilename = buildDescriptivePdfFilename(documento);
+
+  useEffect(() => {
+    const viewportEl = viewportRef.current;
+    const sheetEl = sheetRef.current;
+    if (!viewportEl || !sheetEl) return;
+
+    const updateDimensions = () => {
+      const availableWidth = viewportEl.clientWidth;
+      if (availableWidth > 0) {
+        const nextScale = Math.min(1, availableWidth / A4_WIDTH_PX);
+        setFitScale(nextScale);
+      }
+      if (sheetEl.offsetHeight > 0) {
+        setSheetHeight(sheetEl.offsetHeight);
+      }
+    };
+
+    updateDimensions();
+
+    const observer = new ResizeObserver(updateDimensions);
+    observer.observe(viewportEl);
+    observer.observe(sheetEl);
+
+    return () => observer.disconnect();
+  }, [documento, perfil]);
 
   const handleShareWhatsApp = async () => {
     setSharing(true);
@@ -48,15 +82,18 @@ export const A4DocumentPreview: React.FC<A4DocumentPreviewProps> = ({
     setFeedbackMsg(`PDF descargado: ${fname}`);
   };
 
-  const cli = documento.cliente_snapshot;
-  const cpCiudad = [cli.codigo_postal, cli.ciudad].filter(Boolean).join(' ');
+  const cliente = documento.cliente_snapshot;
+  const cpCiudad = [cliente.codigo_postal, cliente.ciudad].filter(Boolean).join(' ');
   const ubicacionObra =
     documento.ubicacion_obra?.trim() ||
-    [cli.direccion, cpCiudad].filter(Boolean).join(', ');
+    [cliente.direccion, cpCiudad].filter(Boolean).join(', ');
+
+  const activeScale = isZoomed ? 1 : fitScale;
+  const canToggleZoom = fitScale < 0.96;
 
   return (
     <div className="space-y-5 pb-28">
-      {/* Barra superior: Descargar PDF e Imprimir (el envío por WhatsApp va fijo abajo) */}
+      {/* Barra superior: Descargar PDF e Imprimir */}
       <div className="no-print rounded-xl border border-slate-200 bg-white p-4 shadow-2xs space-y-3">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <button
@@ -78,9 +115,31 @@ export const A4DocumentPreview: React.FC<A4DocumentPreviewProps> = ({
           </button>
         </div>
 
-        <p className="text-sm font-medium text-slate-500 truncate">
-          Archivo: {pdfFilename}
-        </p>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="min-w-0 flex-1 truncate text-sm font-medium text-slate-500">
+            Archivo: {pdfFilename}
+          </p>
+
+          {canToggleZoom && (
+            <button
+              type="button"
+              onClick={() => setIsZoomed((prev) => !prev)}
+              className="flex min-h-[42px] shrink-0 items-center gap-1.5 rounded-lg border border-slate-300 bg-slate-50 px-3.5 py-1.5 text-sm font-semibold text-slate-800 hover:bg-slate-100"
+            >
+              {isZoomed ? (
+                <>
+                  <ZoomOut className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span>Ajustar a pantalla</span>
+                </>
+              ) : (
+                <>
+                  <ZoomIn className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span>Ampliar lectura</span>
+                </>
+              )}
+            </button>
+          )}
+        </div>
 
         {feedbackMsg && (
           <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-base font-semibold text-emerald-900">
@@ -90,239 +149,243 @@ export const A4DocumentPreview: React.FC<A4DocumentPreviewProps> = ({
       </div>
 
       {/* =====================================================================
-          VISOR DE HOJA A4 EN PAPEL (Bordes rectos y líneas técnicas de factura real)
+          VISOR DE HOJA A4 REAL (Proporción exacta 210x297 mm escalada sin deformar)
           ===================================================================== */}
-      <div className="rounded-xl bg-slate-200/80 p-1.5 sm:p-6">
-        <div className="print-only-sheet mx-auto max-w-[794px] border border-slate-300 bg-white p-3.5 shadow-md sm:p-10 text-slate-900">
-          {/* 1. CABECERA */}
-          <div className="flex flex-col justify-between gap-4 border-b-2 border-[#1B5E91] pb-5 sm:flex-row sm:items-start">
-            <img
-              src={perfil.logo_data_url || '/logo-instalvert.svg'}
-              alt="Logo empresa"
-              className="h-20 w-20 shrink-0 rounded-md border border-slate-200 bg-[#1B5E91] object-contain"
-            />
+      <div className="rounded-xl bg-slate-200/80 p-2 sm:p-6">
+        <div
+          ref={viewportRef}
+          className={`mx-auto w-full max-w-[794px] ${
+            isZoomed ? 'overflow-x-auto pb-2' : 'overflow-hidden'
+          }`}
+        >
+          <div
+            style={{
+              width: isZoomed ? `${A4_WIDTH_PX}px` : '100%',
+              height: `${Math.ceil(sheetHeight * activeScale)}px`
+            }}
+            className="relative"
+          >
+            <div
+              ref={sheetRef}
+              style={{
+                width: `${A4_WIDTH_PX}px`,
+                minHeight: `${A4_MIN_HEIGHT_PX}px`,
+                transform: `scale(${activeScale})`,
+                transformOrigin: 'top left'
+              }}
+              className="print-only-sheet flex flex-col justify-between border border-slate-300 bg-white p-11 text-slate-900 shadow-md"
+            >
+              {/* BLOQUE SUPERIOR Y CUERPO DE LA FACTURA / PRESUPUESTO */}
+              <div>
+                {/* 1. CABECERA */}
+                <div className="flex flex-row items-start justify-between gap-6 border-b-2 border-[#1B5E91] pb-5">
+                  <img
+                    src={perfil.logo_data_url || '/logo-instalvert.svg'}
+                    alt="Logo empresa"
+                    className="h-20 w-20 shrink-0 rounded-md border border-slate-200 bg-[#1B5E91] object-contain"
+                  />
 
-            <div className="text-left sm:text-right space-y-0.5">
-              <h1 className="text-lg font-bold text-[#1B5E91] sm:text-xl">
-                {perfil.nombre_empresa || 'Nombre de tu empresa (configurar en Ajustes)'}
-              </h1>
-              <p className="text-base font-bold text-slate-900 tabular-nums">
-                CIF: {perfil.cif}
-              </p>
-              <p className="text-sm text-slate-700 sm:text-base">{perfil.direccion}</p>
-              <p className="text-sm text-slate-700 tabular-nums sm:text-base">
-                Tel.: {perfil.telefonos}
-              </p>
-              <p className="text-sm text-slate-700 sm:text-base">
-                Email: {perfil.email}
-              </p>
-            </div>
-          </div>
-
-          {/* 2. METADATOS Y CLIENTE (Cajas rectas de factura española) */}
-          <div className="mt-4 flex flex-col justify-between gap-1 border border-slate-400 bg-slate-50 px-3.5 py-2.5 sm:flex-row sm:items-center">
-            <div className="text-sm font-bold text-slate-900 sm:text-base">
-              <span>REF.: </span>
-              <span className="font-semibold">
-                {documento.referencia?.trim() ||
-                  ubicacionObra ||
-                  'TRABAJOS VERTICALES Y REFORMAS'}
-              </span>
-            </div>
-            <div className="text-base font-bold text-[#1B5E91] tabular-nums sm:text-lg">
-              {isFactura ? 'N.º FACTURA: ' : 'N.º PRESUPUESTO: '}
-              <span>{documento.numero}</span>
-            </div>
-          </div>
-
-          <div className="mt-2.5 grid grid-cols-1 border border-slate-400 bg-white sm:grid-cols-12">
-            <div className="p-3.5 sm:col-span-8 sm:border-r sm:border-slate-400 space-y-1">
-              <span className="block text-xs font-bold uppercase tracking-wider text-slate-500">
-                CLIENTE
-              </span>
-              <p className="text-base font-bold text-slate-900 sm:text-lg">
-                {cli.nombre || 'Cliente sin especificar'}
-              </p>
-              <div className="flex flex-wrap gap-x-5 gap-y-0.5 text-sm text-slate-700 tabular-nums sm:text-base">
-                {cli.cif && <span>CIF/NIF: {cli.cif}</span>}
-                {cli.telefono && <span>Tel.: {cli.telefono}</span>}
-              </div>
-              {(cli.direccion || cpCiudad) && (
-                <p className="text-sm text-slate-700 sm:text-base">
-                  Dirección: {[cli.direccion, cpCiudad].filter(Boolean).join(' - ')}
-                </p>
-              )}
-            </div>
-
-            <div className="flex flex-col justify-center border-t border-slate-300 bg-slate-50/60 p-3.5 sm:col-span-4 sm:items-center sm:border-t-0 sm:text-center">
-              <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                FECHA
-              </span>
-              <span className="mt-1 text-lg font-bold text-slate-900 tabular-nums">
-                {formatDateES(documento.fecha)}
-              </span>
-            </div>
-          </div>
-
-          {/* 3. CUERPO */}
-          <div className="mt-6 text-center">
-            <h2 className="inline-block border-b-2 border-slate-900 pb-0.5 text-base font-bold tracking-wide text-slate-900 sm:text-lg">
-              {isFactura ? 'TRABAJOS REALIZADOS' : 'PRESUPUESTO DE TRABAJOS'}
-            </h2>
-          </div>
-
-          {ubicacionObra && (
-            <div className="mt-3.5 border border-slate-300 bg-slate-50 px-3.5 py-2 text-sm sm:text-base">
-              <span className="font-bold text-slate-900">UBICACIÓN DE LA OBRA: </span>
-              <span className="text-slate-800">{ubicacionObra}</span>
-            </div>
-          )}
-
-          {/* Tabla formal de partidas (móvil compacto sin desbordes / escritorio e impresión 4 columnas) */}
-          <div className="mt-3.5 border border-slate-400">
-            {/* Vista móvil (< 640px): evita que la tabla de 4 columnas se corte a la derecha */}
-            <div className="sm:hidden print:hidden divide-y divide-slate-300">
-              <div className="bg-[#1B5E91] px-3 py-2 text-xs font-bold uppercase tracking-wider text-white">
-                Descripción e importe de los trabajos
-              </div>
-              {documento.partidas.map((partida, index) => (
-                <div key={partida.id} className="bg-white p-3 space-y-2">
-                  <p className="text-sm font-bold uppercase text-slate-900">
-                    {partida.titulo || `Trabajo ${index + 1}`}
-                  </p>
-                  {partida.descripcion && (
-                    <p className="whitespace-pre-line text-sm leading-relaxed text-slate-700">
-                      {partida.descripcion}
+                  <div className="text-right space-y-0.5">
+                    <h1 className="text-xl font-bold text-[#1B5E91]">
+                      {perfil.nombre_empresa ||
+                        'Nombre de tu empresa (configurar en Ajustes)'}
+                    </h1>
+                    <p className="text-base font-bold text-slate-900 tabular-nums">
+                      CIF: {perfil.cif}
                     </p>
-                  )}
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-2 text-sm tabular-nums">
-                    <span className="text-slate-600 whitespace-nowrap">
-                      {formatNumberES(partida.cantidad, false)} ×{' '}
-                      {formatCurrencyES(partida.precio_unitario)}
+                    <p className="text-sm text-slate-700">{perfil.direccion}</p>
+                    <p className="text-sm text-slate-700 tabular-nums">
+                      Tel.: {perfil.telefonos}
+                    </p>
+                    <p className="text-sm text-slate-700">Email: {perfil.email}</p>
+                  </div>
+                </div>
+
+                {/* 2. METADATOS Y CLIENTE */}
+                <div className="mt-4 flex flex-row items-center justify-between gap-4 border border-slate-400 bg-slate-50 px-3.5 py-2.5">
+                  <div className="text-sm font-bold text-slate-900">
+                    <span>REF.: </span>
+                    <span className="font-semibold">
+                      {documento.referencia?.trim() ||
+                        ubicacionObra ||
+                        'TRABAJOS VERTICALES Y REFORMAS'}
                     </span>
-                    <span className="font-bold text-slate-900 whitespace-nowrap">
-                      {formatCurrencyES(partida.subtotal)}
+                  </div>
+                  <div className="shrink-0 text-base font-bold text-[#1B5E91] tabular-nums">
+                    {isFactura ? 'N.º FACTURA: ' : 'N.º PRESUPUESTO: '}
+                    <span>{documento.numero}</span>
+                  </div>
+                </div>
+
+                <div className="mt-2.5 grid grid-cols-12 border border-slate-400 bg-white">
+                  <div className="col-span-8 border-r border-slate-400 p-3.5 space-y-1">
+                    <span className="block text-xs font-bold uppercase tracking-wider text-slate-500">
+                      CLIENTE
+                    </span>
+                    <p className="text-base font-bold text-slate-900">
+                      {cliente.nombre || 'Cliente sin especificar'}
+                    </p>
+                    <div className="flex flex-wrap gap-x-5 gap-y-0.5 text-sm text-slate-700 tabular-nums">
+                      {cliente.cif && <span>CIF/NIF: {cliente.cif}</span>}
+                      {cliente.telefono && <span>Tel.: {cliente.telefono}</span>}
+                    </div>
+                    {(cliente.direccion || cpCiudad) && (
+                      <p className="text-sm text-slate-700">
+                        Dirección:{' '}
+                        {[cliente.direccion, cpCiudad].filter(Boolean).join(' - ')}
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="col-span-4 flex flex-col items-center justify-center bg-slate-50/60 p-3.5 text-center">
+                    <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                      FECHA
+                    </span>
+                    <span className="mt-1 text-lg font-bold text-slate-900 tabular-nums">
+                      {formatDateES(documento.fecha)}
                     </span>
                   </div>
                 </div>
-              ))}
-            </div>
 
-            {/* Vista escritorio / impresión A4 (4 columnas clásicas) */}
-            <table className="hidden w-full border-collapse text-left sm:table print:table">
-              <thead>
-                <tr className="bg-[#1B5E91] text-white">
-                  <th className="py-2.5 px-3.5 text-xs font-bold uppercase tracking-wider sm:text-sm">
-                    Descripción de los trabajos
-                  </th>
-                  <th className="py-2.5 px-2 text-right text-xs font-bold uppercase tracking-wider sm:text-sm w-16">
-                    Cant.
-                  </th>
-                  <th className="py-2.5 px-3 text-right text-xs font-bold uppercase tracking-wider sm:text-sm w-28">
-                    Precio
-                  </th>
-                  <th className="py-2.5 px-3.5 text-right text-xs font-bold uppercase tracking-wider sm:text-sm w-32">
-                    Importe
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-300">
-                {documento.partidas.map((partida, index) => (
-                  <tr key={partida.id} className="bg-white">
-                    <td className="py-3 px-3.5 align-top">
-                      <p className="text-sm font-bold uppercase text-slate-900 sm:text-base">
-                        {partida.titulo || `Trabajo ${index + 1}`}
-                      </p>
-                      {partida.descripcion && (
-                        <p className="mt-1 whitespace-pre-line text-sm leading-relaxed text-slate-700 sm:text-base">
-                          {partida.descripcion}
-                        </p>
-                      )}
-                    </td>
-                    <td className="py-3 px-2 text-right align-top text-sm font-medium text-slate-900 tabular-nums whitespace-nowrap sm:text-base">
-                      {formatNumberES(partida.cantidad, false)}
-                    </td>
-                    <td className="py-3 px-3 text-right align-top text-sm text-slate-800 tabular-nums whitespace-nowrap sm:text-base">
-                      {formatCurrencyES(partida.precio_unitario)}
-                    </td>
-                    <td className="py-3 px-3.5 text-right align-top text-sm font-bold text-slate-900 tabular-nums whitespace-nowrap sm:text-base">
-                      {formatCurrencyES(partida.subtotal)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-
-          {documento.notas?.trim() && (
-            <div className="mt-3 border border-slate-300 bg-slate-50 p-3 text-sm text-slate-700 whitespace-pre-line sm:text-base">
-              {documento.notas}
-            </div>
-          )}
-
-          {/* 4. TOTALES Y FIRMA */}
-          <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-12 sm:items-stretch">
-            <div className="flex flex-col items-center justify-between border border-slate-400 p-3.5 text-center sm:col-span-5">
-              <span className="text-xs font-bold uppercase tracking-wider text-slate-600">
-                FIRMA LA EMPRESA
-              </span>
-              <div className="my-4 h-10" />
-              <span className="text-xs font-medium text-slate-500">
-                {perfil.nombre_empresa || 'La empresa'}
-                {perfil.cif ? ` · ${perfil.cif}` : ''}
-              </span>
-            </div>
-
-            <div className="border border-slate-400 bg-white sm:col-span-7 flex flex-col justify-between">
-              <div className="p-3.5 space-y-1.5 text-sm sm:text-base tabular-nums">
-                <div className="flex items-center justify-between">
-                  <span className="text-slate-700">
-                    {isFactura
-                      ? 'Importe de la factura:'
-                      : 'Importe del presupuesto:'}
-                  </span>
-                  <span className="font-bold text-slate-900">
-                    {formatCurrencyES(documento.base_imponible)}
-                  </span>
+                {/* 3. CUERPO Y TABLA DE 4 COLUMNAS */}
+                <div className="mt-6 text-center">
+                  <h2 className="inline-block border-b-2 border-slate-900 pb-0.5 text-base font-bold tracking-wide text-slate-900">
+                    {isFactura ? 'TRABAJOS REALIZADOS' : 'PRESUPUESTO DE TRABAJOS'}
+                  </h2>
                 </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-slate-700">
-                    IVA ({documento.iva_porcentaje}%):
-                  </span>
-                  <span className="font-bold text-slate-900">
-                    {formatCurrencyES(documento.iva_importe)}
-                  </span>
+
+                {ubicacionObra && (
+                  <div className="mt-3.5 border border-slate-300 bg-slate-50 px-3.5 py-2 text-sm">
+                    <span className="font-bold text-slate-900">
+                      UBICACIÓN DE LA OBRA:{' '}
+                    </span>
+                    <span className="text-slate-800">{ubicacionObra}</span>
+                  </div>
+                )}
+
+                <div className="mt-3.5 border border-slate-400">
+                  <table className="w-full border-collapse text-left">
+                    <thead>
+                      <tr className="bg-[#1B5E91] text-white">
+                        <th className="py-2.5 px-3.5 text-xs font-bold uppercase tracking-wider">
+                          Descripción de los trabajos
+                        </th>
+                        <th className="w-16 py-2.5 px-2 text-right text-xs font-bold uppercase tracking-wider">
+                          Cant.
+                        </th>
+                        <th className="w-28 py-2.5 px-3 text-right text-xs font-bold uppercase tracking-wider">
+                          Precio
+                        </th>
+                        <th className="w-32 py-2.5 px-3.5 text-right text-xs font-bold uppercase tracking-wider">
+                          Importe
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-300">
+                      {documento.partidas.map((partida, index) => (
+                        <tr key={partida.id} className="bg-white">
+                          <td className="py-3 px-3.5 align-top">
+                            <p className="text-sm font-bold uppercase text-slate-900">
+                              {partida.titulo || `Trabajo ${index + 1}`}
+                            </p>
+                            {partida.descripcion && (
+                              <p className="mt-1 whitespace-pre-line text-sm leading-relaxed text-slate-700">
+                                {partida.descripcion}
+                              </p>
+                            )}
+                          </td>
+                          <td className="py-3 px-2 text-right align-top text-sm font-medium text-slate-900 tabular-nums whitespace-nowrap">
+                            {formatNumberES(partida.cantidad, false)}
+                          </td>
+                          <td className="py-3 px-3 text-right align-top text-sm text-slate-800 tabular-nums whitespace-nowrap">
+                            {formatCurrencyES(partida.precio_unitario)}
+                          </td>
+                          <td className="py-3 px-3.5 text-right align-top text-sm font-bold text-slate-900 tabular-nums whitespace-nowrap">
+                            {formatCurrencyES(partida.subtotal)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
+
+                {documento.notas?.trim() && (
+                  <div className="mt-3 border border-slate-300 bg-slate-50 p-3 text-sm text-slate-700 whitespace-pre-line">
+                    {documento.notas}
+                  </div>
+                )}
               </div>
 
-              <div className="flex items-center justify-between bg-[#1B5E91] px-3.5 py-2.5 text-white tabular-nums">
-                <span className="text-base font-bold sm:text-lg">
-                  Total, IVA incluido:
-                </span>
-                <span className="text-lg font-bold sm:text-xl">
-                  {formatCurrencyES(documento.total)}
-                </span>
+              {/* 4. PIE DE HOJA A4: TOTALES, FIRMA, GARANTÍA E IBAN */}
+              <div className="mt-8">
+                <div className="grid grid-cols-12 gap-4 items-stretch">
+                  <div className="col-span-5 flex flex-col items-center justify-between border border-slate-400 p-3.5 text-center">
+                    <span className="text-xs font-bold uppercase tracking-wider text-slate-600">
+                      FIRMA LA EMPRESA
+                    </span>
+                    <div className="my-4 h-10" />
+                    <span className="text-xs font-medium text-slate-500">
+                      {perfil.nombre_empresa || 'La empresa'}
+                      {perfil.cif ? ` · ${perfil.cif}` : ''}
+                    </span>
+                  </div>
+
+                  <div className="col-span-7 flex flex-col justify-between border border-slate-400 bg-white">
+                    <div className="p-3.5 space-y-1.5 text-sm tabular-nums">
+                      <div className="flex items-center justify-between">
+                        <span className="text-slate-700">
+                          {isFactura
+                            ? 'Importe de la factura:'
+                            : 'Importe del presupuesto:'}
+                        </span>
+                        <span className="font-bold text-slate-900">
+                          {formatCurrencyES(documento.base_imponible)}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-slate-700">
+                          IVA ({documento.iva_porcentaje}%):
+                        </span>
+                        <span className="font-bold text-slate-900">
+                          {formatCurrencyES(documento.iva_importe)}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between bg-[#1B5E91] px-3.5 py-2.5 text-white tabular-nums">
+                      <span className="text-base font-bold">
+                        Total, IVA incluido:
+                      </span>
+                      <span className="text-lg font-bold">
+                        {formatCurrencyES(documento.total)}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Garantía (en facturas) + Cuenta IBAN */}
+                <div className="mt-4 border border-slate-300 bg-slate-50 p-3 text-center space-y-1">
+                  {isFactura && (
+                    <p className="text-sm font-bold text-slate-900">
+                      {perfil.clausula_garantia ||
+                        'Esta Factura Garantiza el trabajo realizado por 3 años.'}
+                    </p>
+                  )}
+                  <p className="text-sm font-bold text-[#1B5E91] tabular-nums">
+                    NÚMERO DE CUENTA DE TRANSFERENCIAS - {perfil.iban}
+                  </p>
+                </div>
+
+                {/* Pie de empresa centrado */}
+                <div className="mt-4 flex items-center justify-between border-t border-slate-300 pt-2.5 text-xs text-slate-500">
+                  <span className="flex-1 text-center">
+                    {perfil.nombre_empresa} · CIF: {perfil.cif} · {perfil.direccion} ·
+                    Tel: {perfil.telefonos}
+                  </span>
+                  <span className="shrink-0 tabular-nums">1/1</span>
+                </div>
               </div>
             </div>
-          </div>
-
-          {/* Garantía (en facturas) + Cuenta IBAN */}
-          <div className="mt-5 border border-slate-300 bg-slate-50 p-3.5 text-center space-y-1">
-            {isFactura && (
-              <p className="text-sm font-bold text-slate-900 sm:text-base">
-                {perfil.clausula_garantia ||
-                  'Esta Factura Garantiza el trabajo realizado por 3 años.'}
-              </p>
-            )}
-            <p className="text-sm font-bold text-[#1B5E91] tabular-nums sm:text-base">
-              NÚMERO DE CUENTA DE TRANSFERENCIAS - {perfil.iban}
-            </p>
-          </div>
-
-          {/* Pie de empresa centrado */}
-          <div className="mt-5 border-t border-slate-300 pt-2.5 text-center text-xs text-slate-500">
-            {perfil.nombre_empresa} · CIF: {perfil.cif} · {perfil.direccion} · Tel:{' '}
-            {perfil.telefonos}
           </div>
         </div>
       </div>
