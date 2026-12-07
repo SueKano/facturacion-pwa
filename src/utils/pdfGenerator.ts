@@ -8,6 +8,32 @@ import {
   formatQuantityDisplay
 } from './formatters';
 
+const PT_TO_MM = 0.3528;
+const LINE_HEIGHT_FACTOR = 1.15;
+
+/**
+ * Ajusta un texto a un ancho máximo: primero reduce la letra hasta `minFontSize`
+ * y, si aun así no cabe en una línea, lo reparte en varias líneas.
+ * Deja la fuente del PDF en el tamaño resultante.
+ */
+function fitTextToWidth(
+  pdf: jsPDF,
+  text: string,
+  maxWidth: number,
+  fontSize: number,
+  minFontSize: number
+): { lines: string[]; lineHeight: number } {
+  let size = fontSize;
+  pdf.setFontSize(size);
+  while (size > minFontSize && pdf.getTextWidth(text) > maxWidth) {
+    size = Math.max(minFontSize, size - 0.5);
+    pdf.setFontSize(size);
+  }
+
+  const lines = pdf.splitTextToSize(text, maxWidth) as string[];
+  return { lines, lineHeight: size * PT_TO_MM * LINE_HEIGHT_FACTOR };
+}
+
 /**
  * Dibuja el isotipo arquitectónico sobrio de INSTALVERT S.L.
  */
@@ -93,29 +119,38 @@ export function createInstalvertPdf(documento: Documento, perfil: PerfilEmpresa)
   }
 
   const rightX = pageWidth - margin;
+  // El nombre nunca puede invadir el logo
+  const headerTextMaxWidth = rightX - (margin + logoSize + 6);
   pdf.setTextColor(27, 94, 145);
   pdf.setFont('helvetica', 'bold');
-  pdf.setFontSize(12);
-  pdf.text(
+  const nombreCabecera = fitTextToWidth(
+    pdf,
     perfil.nombre_empresa || 'Empresa',
-    rightX,
-    y + 4.5,
-    { align: 'right' }
+    headerTextMaxWidth,
+    12,
+    9
   );
+  pdf.text(nombreCabecera.lines, rightX, y + 4.5, {
+    align: 'right',
+    lineHeightFactor: LINE_HEIGHT_FACTOR
+  });
+  // Si el nombre ocupa más de una línea, el resto de datos baja lo mismo
+  const headerShift =
+    (nombreCabecera.lines.length - 1) * nombreCabecera.lineHeight;
 
   pdf.setTextColor(15, 23, 42);
   pdf.setFont('helvetica', 'bold');
   pdf.setFontSize(9.5);
-  pdf.text(`CIF: ${perfil.cif}`, rightX, y + 9.8, { align: 'right' });
+  pdf.text(`CIF: ${perfil.cif}`, rightX, y + headerShift + 9.8, { align: 'right' });
 
   pdf.setFont('helvetica', 'normal');
   pdf.setFontSize(8.8);
   pdf.setTextColor(51, 65, 85);
-  pdf.text(perfil.direccion, rightX, y + 14.5, { align: 'right' });
-  pdf.text(`Tel.: ${perfil.telefonos}`, rightX, y + 19, { align: 'right' });
-  pdf.text(`Email: ${perfil.email}`, rightX, y + 23.5, { align: 'right' });
+  pdf.text(perfil.direccion, rightX, y + headerShift + 14.5, { align: 'right' });
+  pdf.text(`Tel.: ${perfil.telefonos}`, rightX, y + headerShift + 19, { align: 'right' });
+  pdf.text(`Email: ${perfil.email}`, rightX, y + headerShift + 23.5, { align: 'right' });
 
-  y += 28.5;
+  y += 28.5 + headerShift;
 
   // Línea divisoria sobria
   pdf.setDrawColor(27, 94, 145);
@@ -411,13 +446,21 @@ export function createInstalvertPdf(documento: Documento, perfil: PerfilEmpresa)
   pdf.text('FIRMA LA EMPRESA', margin + firmaBoxW / 2, y + 5, { align: 'center' });
   pdf.setTextColor(100, 116, 139);
   pdf.setFont('helvetica', 'normal');
-  pdf.setFontSize(7.5);
-  pdf.text(
+  const firmaTexto = fitTextToWidth(
+    pdf,
     `${perfil.nombre_empresa || 'La empresa'}${perfil.cif ? ` · ${perfil.cif}` : ''}`,
+    firmaBoxW - 6,
+    7.5,
+    6
+  );
+  // La última línea queda abajo, como siempre; si hay más, suben hacia el hueco de la firma
+  pdf.text(
+    firmaTexto.lines,
     margin + firmaBoxW / 2,
-    y + 21,
+    y + 21 - (firmaTexto.lines.length - 1) * firmaTexto.lineHeight,
     {
-      align: 'center'
+      align: 'center',
+      lineHeightFactor: LINE_HEIGHT_FACTOR
     }
   );
 
@@ -458,13 +501,19 @@ export function createInstalvertPdf(documento: Documento, perfil: PerfilEmpresa)
     pdf.line(margin, footerY - 3.8, pageWidth - margin, footerY - 3.8);
     pdf.setTextColor(100, 116, 139);
     pdf.setFont('helvetica', 'normal');
-    pdf.setFontSize(7.8);
-    pdf.text(
+    // Ancho centrado en (pageWidth / 2 - 6) que no llega al número de página
+    const pieTexto = fitTextToWidth(
+      pdf,
       `${perfil.nombre_empresa} · CIF: ${perfil.cif} · ${perfil.direccion} · Tel: ${perfil.telefonos}`,
-      pageWidth / 2 - 6,
-      footerY,
-      { align: 'center' }
+      168,
+      7.8,
+      6.5
     );
+    pdf.text(pieTexto.lines, pageWidth / 2 - 6, footerY, {
+      align: 'center',
+      lineHeightFactor: LINE_HEIGHT_FACTOR
+    });
+    pdf.setFontSize(7.8);
     pdf.text(`${pageNum}/${totalPages}`, pageWidth - margin, footerY, {
       align: 'right'
     });

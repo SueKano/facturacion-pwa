@@ -341,12 +341,13 @@ export const A4DocumentPreview: React.FC<A4DocumentPreviewProps> = ({
               {/* 4. PIE DE HOJA A4: TOTALES, FIRMA, GARANTÍA E IBAN */}
               <div className="mt-8">
                 <div className="grid grid-cols-12 gap-4 items-stretch">
-                  <div className="col-span-5 flex flex-col items-center justify-between border border-slate-400 p-3.5 text-center">
+                  <div className="col-span-5 flex min-w-0 flex-col items-center justify-between border border-slate-400 p-3.5 text-center">
                     <span className="text-xs font-bold uppercase tracking-wider text-slate-600">
                       FIRMA LA EMPRESA
                     </span>
                     <div className="my-4 h-10" />
-                    <span className="text-xs font-medium text-slate-500">
+                    {/* Nombres largos: salto de línea dentro de la caja, incluso palabras sin espacios */}
+                    <span className="max-w-full text-xs font-medium text-slate-500 [overflow-wrap:anywhere]">
                       {perfil.nombre_empresa || 'La empresa'}
                       {perfil.cif ? ` · ${perfil.cif}` : ''}
                     </span>
