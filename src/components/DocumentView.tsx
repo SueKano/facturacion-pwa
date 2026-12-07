@@ -11,6 +11,7 @@ import {
 import {
   calculateDocumentTotals,
   calculateLineSubtotal,
+  findSameNumberDocs,
   formatCurrencyES,
   formatDateES,
   formatDiscountES,
@@ -39,6 +40,7 @@ interface DocumentViewProps {
   onSelectOtherDocumento: (doc: Documento, tab?: 'editar' | 'preview' | 'historial') => void;
   onConvertPresupuestoToFactura: (presupuesto: Documento) => void;
   onDuplicateDocumento: (doc: Documento) => void;
+  onAssignNextNumber: (doc: Documento) => void;
   onSaveClienteFromDoc: (cliente: Cliente) => void;
   onRememberTrabajoFrecuente: (partida: PartidaTrabajo) => void;
   onRequestDeleteTrabajoFrecuente: (trabajo: TrabajoFrecuente) => void;
@@ -62,6 +64,7 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
   onSelectOtherDocumento,
   onConvertPresupuestoToFactura,
   onDuplicateDocumento,
+  onAssignNextNumber,
   onSaveClienteFromDoc,
   onRememberTrabajoFrecuente,
   onRequestDeleteTrabajoFrecuente,
@@ -97,6 +100,13 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
   }, [showClientPicker, frequentPickerTargetIndex]);
 
   const isFactura = documento?.tipo === 'factura';
+  const sameNumberDocs = documento
+    ? findSameNumberDocs(documento, allDocumentos)
+    : [];
+  // El número nuevo es del año en curso: una factura de otro año se corrige a mano
+  const canAssignNextNumber =
+    !isFactura ||
+    Boolean(documento?.numero.trim().endsWith(`/${new Date().getFullYear()}`));
 
   const updateDocWithTotals = (
     partial: Partial<Documento>,
@@ -582,6 +592,36 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
                 />
               </div>
             </div>
+
+            {sameNumberDocs.length > 0 && (
+              <div
+                role="alert"
+                className="rounded-lg border border-red-300 bg-red-50 p-4 space-y-3"
+              >
+                <p className="text-base font-semibold text-red-900">
+                  Número repetido. También lo tiene:{' '}
+                  {sameNumberDocs
+                    .map(
+                      (other) =>
+                        `${other.cliente_snapshot.nombre || 'Sin cliente'} (${formatDateES(other.fecha)})`
+                    )
+                    .join(', ')}
+                </p>
+                {canAssignNextNumber ? (
+                  <button
+                    type="button"
+                    onClick={() => onAssignNextNumber(documento)}
+                    className="min-h-[48px] rounded-lg bg-red-700 px-4 py-2 text-base font-bold text-white hover:bg-red-800"
+                  >
+                    Darle el siguiente número libre
+                  </button>
+                ) : (
+                  <p className="text-sm text-red-900">
+                    Es de un año anterior: cambia el número a mano.
+                  </p>
+                )}
+              </div>
+            )}
           </section>
 
           {/* SECCIÓN CLIENTE / COMUNIDAD */}

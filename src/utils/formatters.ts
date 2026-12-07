@@ -343,6 +343,61 @@ export function formatQuoteNumber(counter: number): string {
   return `PRE-${String(Math.max(1, counter)).padStart(3, '0')}`;
 }
 
+function normalizeDocNumber(numero: string | undefined): string {
+  return (numero || '').trim().toUpperCase();
+}
+
+/**
+ * Otros documentos del mismo tipo con el mismo número que `doc`.
+ */
+export function findSameNumberDocs(
+  doc: Documento,
+  documentos: Documento[]
+): Documento[] {
+  const numero = normalizeDocNumber(doc.numero);
+  if (!numero) return [];
+  return documentos.filter(
+    (other) =>
+      other.id !== doc.id &&
+      other.tipo === doc.tipo &&
+      normalizeDocNumber(other.numero) === numero
+  );
+}
+
+export interface RepeatedNumberGroup {
+  tipo: Documento['tipo'];
+  numero: string;
+  documentos: Documento[];
+}
+
+/**
+ * Facturas o presupuestos que comparten número (por ejemplo, creados a la vez
+ * en el móvil y en el ordenador sin conexión). Primero las facturas.
+ */
+export function findRepeatedNumbers(documentos: Documento[]): RepeatedNumberGroup[] {
+  const groups = new Map<string, RepeatedNumberGroup>();
+  for (const doc of documentos) {
+    const numero = normalizeDocNumber(doc.numero);
+    if (!numero) continue;
+    const key = `${doc.tipo}|${numero}`;
+    const group = groups.get(key);
+    if (group) {
+      group.documentos.push(doc);
+    } else {
+      groups.set(key, { tipo: doc.tipo, numero: doc.numero.trim(), documentos: [doc] });
+    }
+  }
+  return Array.from(groups.values())
+    .filter((group) => group.documentos.length > 1)
+    .sort((left, right) =>
+      left.tipo === right.tipo
+        ? left.numero.localeCompare(right.numero, 'es', { numeric: true })
+        : left.tipo === 'factura'
+          ? -1
+          : 1
+    );
+}
+
 /**
  * Verifica si ha cambiado el año natural y reinicia automáticamente el contador de facturas a 1 (001/NuevoAño)
  */

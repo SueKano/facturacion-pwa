@@ -29,6 +29,7 @@ import { isSupabaseConfigured, supabase } from './lib/supabase';
 import { SyncDataState, syncWithSupabase } from './lib/sync';
 import {
   ensureCurrentYearProfile,
+  findSameNumberDocs,
   formatDateES,
   formatInvoiceNumber,
   formatQuoteNumber,
@@ -46,6 +47,9 @@ type AppScreen = 'home' | 'documento' | 'clientes' | 'ajustes';
 
 // Espacio local único cuando la app funciona sin Supabase configurado
 const LOCAL_MODE_USER_ID = 'local_default';
+
+// Espera máxima a la nube antes de numerar un documento nuevo (con mala cobertura se sigue sin ella)
+const NUMBERING_SYNC_TIMEOUT_MS = 4000;
 
 const createEmptyState = (): SyncDataState => ({
   perfil: { ...DEFAULT_PERFIL_EMPRESA },
@@ -90,6 +94,11 @@ export const App: React.FC = () => {
     promise: Promise<boolean>;
   } | null>(null);
   const syncInFlightRef = useRef(false);
+  // Sincronización en curso, para poder esperar a que termine (p. ej. antes de numerar)
+  const syncPromiseRef = useRef<Promise<boolean> | null>(null);
+  // Creación de un documento nuevo en curso (mientras se comprueba el siguiente número)
+  const creatingDocumentRef = useRef(false);
+  const [preparingNewDocument, setPreparingNewDocument] = useState(false);
   const pendingFollowUpRef = useRef(false);
   const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -132,70 +141,75 @@ export const App: React.FC = () => {
     }
 
     if (syncInFlightRef.current) {
+      // Ya hay una en marcha: dará otra vuelta al terminar. Quien espere, espera a esa.
       pendingFollowUpRef.current = true;
-      return true;
+      return syncPromiseRef.current ?? true;
     }
 
     syncInFlightRef.current = true;
-    setSyncStatus('syncing');
-    let outcome: 'none' | 'ok' | 'error' = 'none';
+    const syncRun = (async (): Promise<boolean> => {
+      setSyncStatus('syncing');
+      let outcome: 'none' | 'ok' | 'error' = 'none';
 
-    try {
-      for (let attempt = 0; attempt < 3; attempt++) {
-        // Siempre se sincroniza la cuenta activa en este momento
-        const userId: string | null = activeUserIdRef.current;
-        if (!userId) break;
+      try {
+        for (let attempt = 0; attempt < 3; attempt++) {
+          // Siempre se sincroniza la cuenta activa en este momento
+          const userId: string | null = activeUserIdRef.current;
+          if (!userId) break;
 
-        pendingFollowUpRef.current = false;
+          pendingFollowUpRef.current = false;
 
-        // Si durante la petición se cierra sesión o se cambia de cuenta, esta sincronización
-        // sigue viendo los últimos datos de SU cuenta, nunca la pantalla vacía ni otra cuenta.
-        let lastStateOfUser = stateRef.current;
-        const getStateOfUser = (): SyncDataState => {
-          if (activeUserIdRef.current === userId) {
-            lastStateOfUser = stateRef.current;
-          }
-          return lastStateOfUser;
-        };
-
-        const result = await syncWithSupabase(userId, getStateOfUser);
-
-        // Si se cambió de cuenta durante la petición, este resultado no se aplica
-        if (activeUserIdRef.current !== userId) {
-          outcome = 'none';
-          continue;
-        }
-
-        if (result.success) {
-          stateRef.current = {
-            perfil: result.perfil,
-            clientes: result.clientes,
-            documentos: result.documentos,
-            trabajosFrecuentes: result.trabajosFrecuentes
+          // Si durante la petición se cierra sesión o se cambia de cuenta, esta sincronización
+          // sigue viendo los últimos datos de SU cuenta, nunca la pantalla vacía ni otra cuenta.
+          let lastStateOfUser = stateRef.current;
+          const getStateOfUser = (): SyncDataState => {
+            if (activeUserIdRef.current === userId) {
+              lastStateOfUser = stateRef.current;
+            }
+            return lastStateOfUser;
           };
-          setPerfil(result.perfil);
-          setClientes(result.clientes);
-          setDocumentos(result.documentos);
-          setTrabajosFrecuentes(result.trabajosFrecuentes);
-          outcome = result.hasWriteErrors ? 'error' : 'ok';
+
+          const result = await syncWithSupabase(userId, getStateOfUser);
+
+          // Si se cambió de cuenta durante la petición, este resultado no se aplica
+          if (activeUserIdRef.current !== userId) {
+            outcome = 'none';
+            continue;
+          }
+
+          if (result.success) {
+            stateRef.current = {
+              perfil: result.perfil,
+              clientes: result.clientes,
+              documentos: result.documentos,
+              trabajosFrecuentes: result.trabajosFrecuentes
+            };
+            setPerfil(result.perfil);
+            setClientes(result.clientes);
+            setDocumentos(result.documentos);
+            setTrabajosFrecuentes(result.trabajosFrecuentes);
+            outcome = result.hasWriteErrors ? 'error' : 'ok';
+          } else {
+            outcome = 'error';
+          }
+
+          if (!pendingFollowUpRef.current && !result.needsFollowUp) {
+            break;
+          }
+        }
+      } finally {
+        syncInFlightRef.current = false;
+        if (typeof navigator !== 'undefined' && !navigator.onLine) {
+          setSyncStatus('offline');
         } else {
-          outcome = 'error';
-        }
-
-        if (!pendingFollowUpRef.current && !result.needsFollowUp) {
-          break;
+          setSyncStatus(outcome === 'error' ? 'error' : 'synced');
         }
       }
-    } finally {
-      syncInFlightRef.current = false;
-      if (typeof navigator !== 'undefined' && !navigator.onLine) {
-        setSyncStatus('offline');
-      } else {
-        setSyncStatus(outcome === 'error' ? 'error' : 'synced');
-      }
-    }
 
-    return outcome === 'ok';
+      return outcome === 'ok';
+    })();
+    syncPromiseRef.current = syncRun;
+    return syncRun;
   }, []);
 
   const scheduleDebouncedCloudSync = useCallback(
@@ -502,16 +516,34 @@ export const App: React.FC = () => {
   };
 
   // 4. Acciones de Perfil / Ajustes
-  const handleSavePerfil = async (updatedPerfil: PerfilEmpresa) => {
+  const handleSavePerfil = async (
+    updatedPerfil: PerfilEmpresa,
+    { countersEdited }: { countersEdited: boolean }
+  ) => {
     const userId = activeUserIdRef.current;
     if (!userId) return;
 
-    stateRef.current = { ...stateRef.current, perfil: updatedPerfil };
-    setPerfil(updatedPerfil);
-    await savePerfilLocal(userId, updatedPerfil);
+    // Si no se tocaron los contadores, se conservan los actuales: pueden haber subido
+    // mientras se editaba (por ejemplo, una factura creada en otro dispositivo)
+    const currentPerfil = stateRef.current.perfil;
+    const perfilToSave: PerfilEmpresa = countersEdited
+      ? updatedPerfil
+      : {
+          ...updatedPerfil,
+          proximo_num_factura: currentPerfil.proximo_num_factura,
+          proximo_num_presupuesto: currentPerfil.proximo_num_presupuesto,
+          anio_facturacion: currentPerfil.anio_facturacion
+        };
+
+    stateRef.current = { ...stateRef.current, perfil: perfilToSave };
+    setPerfil(perfilToSave);
+    await savePerfilLocal(userId, perfilToSave);
 
     const syncQueue = getPendingSyncQueue(userId);
     syncQueue.perfilDirty = true;
+    if (countersEdited) {
+      syncQueue.perfilCountersManual = true;
+    }
     savePendingSyncQueue(userId, syncQueue);
 
     await runCloudSync();
@@ -556,8 +588,35 @@ export const App: React.FC = () => {
     void runCloudSync();
   };
 
+  // Antes de dar un número nuevo, ponerse al día con la nube (si hay conexión) para no repetir
+  // un número que ya haya usado otro dispositivo. Con mala cobertura no se espera más de la cuenta.
+  const refreshBeforeNumbering = async () => {
+    if (!isSupabaseConfigured || !supabase || !navigator.onLine) return;
+    await Promise.race([
+      runCloudSync(),
+      new Promise((resolve) => setTimeout(resolve, NUMBERING_SYNC_TIMEOUT_MS))
+    ]);
+  };
+
+  // Un solo documento nuevo a la vez: una doble pulsación mientras se comprueba el número no crea dos
+  const withFreshNumbering = async (create: () => Promise<void>) => {
+    if (creatingDocumentRef.current) return;
+    creatingDocumentRef.current = true;
+    setPreparingNewDocument(true);
+    try {
+      await refreshBeforeNumbering();
+      await create();
+    } finally {
+      creatingDocumentRef.current = false;
+      setPreparingNewDocument(false);
+    }
+  };
+
   // 5. Creación de Nuevo Presupuesto y Nueva Factura con autonumeración inteligente
-  const createNewDocument = async (tipo: 'presupuesto' | 'factura') => {
+  const createNewDocument = (tipo: 'presupuesto' | 'factura') =>
+    withFreshNumbering(() => createNewDocumentNow(tipo));
+
+  const createNewDocumentNow = async (tipo: 'presupuesto' | 'factura') => {
     const { perfil: checkedPerfil } = ensureCurrentYearProfile(
       stateRef.current.perfil
     );
@@ -627,7 +686,14 @@ export const App: React.FC = () => {
   };
 
   // 6. Conversión Presupuesto -> Factura con 1 toque
-  const handleConvertPresupuestoToFactura = async (presupuesto: Documento) => {
+  const handleConvertPresupuestoToFactura = (presupuesto: Documento) =>
+    withFreshNumbering(() => convertPresupuestoToFacturaNow(presupuesto));
+
+  const convertPresupuestoToFacturaNow = async (presupuestoPulsado: Documento) => {
+    // Versión más reciente tras sincronizar (puede haberse editado en otro dispositivo)
+    const presupuesto =
+      stateRef.current.documentos.find((doc) => doc.id === presupuestoPulsado.id) ??
+      presupuestoPulsado;
     const { perfil: checkedPerfil } = ensureCurrentYearProfile(
       stateRef.current.perfil
     );
@@ -697,7 +763,14 @@ export const App: React.FC = () => {
   };
 
   // 6b. Duplicar cualquier presupuesto o factura con el siguiente número disponible
-  const handleDuplicateDocumento = async (doc: Documento) => {
+  const handleDuplicateDocumento = (doc: Documento) =>
+    withFreshNumbering(() => duplicateDocumentoNow(doc));
+
+  const duplicateDocumentoNow = async (docPulsado: Documento) => {
+    // Versión más reciente tras sincronizar (puede haberse editado en otro dispositivo)
+    const doc =
+      stateRef.current.documentos.find((item) => item.id === docPulsado.id) ??
+      docPulsado;
     const { perfil: checkedPerfil } = ensureCurrentYearProfile(
       stateRef.current.perfil
     );
@@ -746,6 +819,59 @@ export const App: React.FC = () => {
 
     const nextDocs = [copiaDoc, ...stateRef.current.documentos];
     await commitDocumentsAndProfile(nextDocs, nextPerfil, [copiaDoc.id], copiaDoc.id);
+  };
+
+  // 6c. Corregir un número repetido: el documento recibe el siguiente número libre y el contador avanza
+  const handleAssignNextNumber = (doc: Documento) =>
+    withFreshNumbering(() => assignNextNumberNow(doc));
+
+  const assignNextNumberNow = async (docPulsado: Documento) => {
+    const currentDocs = stateRef.current.documentos;
+    const doc = currentDocs.find((item) => item.id === docPulsado.id);
+    // Tras sincronizar puede que ya no esté repetido (corregido en el otro dispositivo)
+    if (!doc || findSameNumberDocs(doc, currentDocs).length === 0) return;
+
+    const { perfil: checkedPerfil } = ensureCurrentYearProfile(
+      stateRef.current.perfil
+    );
+    const isFacturaDoc = doc.tipo === 'factura';
+    const nuevoNumero = isFacturaDoc
+      ? formatInvoiceNumber(
+          checkedPerfil.proximo_num_factura,
+          checkedPerfil.anio_facturacion
+        )
+      : formatQuoteNumber(checkedPerfil.proximo_num_presupuesto);
+
+    const now = new Date().toISOString();
+    const nextPerfil: PerfilEmpresa = {
+      ...checkedPerfil,
+      proximo_num_factura: isFacturaDoc
+        ? checkedPerfil.proximo_num_factura + 1
+        : checkedPerfil.proximo_num_factura,
+      proximo_num_presupuesto: isFacturaDoc
+        ? checkedPerfil.proximo_num_presupuesto
+        : checkedPerfil.proximo_num_presupuesto + 1,
+      updated_at: now
+    };
+
+    // También se actualiza la referencia en el presupuesto/factura enlazado
+    const changedIds = [doc.id];
+    const nextDocs = currentDocs.map((item) => {
+      if (item.id === doc.id) {
+        return { ...item, numero: nuevoNumero, updated_at: now };
+      }
+      if (isFacturaDoc && item.id === doc.presupuesto_origen_id) {
+        changedIds.push(item.id);
+        return { ...item, convertido_factura_numero: nuevoNumero, updated_at: now };
+      }
+      if (!isFacturaDoc && item.id === doc.convertido_factura_id) {
+        changedIds.push(item.id);
+        return { ...item, presupuesto_origen_numero: nuevoNumero, updated_at: now };
+      }
+      return item;
+    });
+
+    await commitDocumentsAndProfile(nextDocs, nextPerfil, changedIds, doc.id);
   };
 
   // 7. Actualizar documento en tiempo real con subida diferida automática a la nube
@@ -1050,6 +1176,7 @@ export const App: React.FC = () => {
           clientesCount={clientes.length}
           onNewPresupuesto={() => createNewDocument('presupuesto')}
           onNewFactura={() => createNewDocument('factura')}
+          preparingNewDocument={preparingNewDocument}
           onOpenHistorial={() => {
             setActiveDocId(null);
             setDocTab('historial');
@@ -1087,6 +1214,7 @@ export const App: React.FC = () => {
           }}
           onConvertPresupuestoToFactura={handleConvertPresupuestoToFactura}
           onDuplicateDocumento={handleDuplicateDocumento}
+          onAssignNextNumber={handleAssignNextNumber}
           onSaveClienteFromDoc={handleSaveCliente}
           onRememberTrabajoFrecuente={handleRememberTrabajoFrecuente}
           onRequestDeleteTrabajoFrecuente={requestDeleteTrabajoFrecuente}

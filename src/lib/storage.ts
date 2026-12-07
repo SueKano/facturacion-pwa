@@ -30,6 +30,11 @@ export interface LocalAuthSession {
 
 export interface PendingSyncQueue {
   perfilDirty: boolean;
+  /**
+   * true si el usuario cambió a mano los contadores en Ajustes: se suben tal cual.
+   * Si no, al subir se toma el mayor entre este dispositivo y la nube para no repetir números.
+   */
+  perfilCountersManual?: boolean;
   upsertedClientes: string[];
   deletedClientes: string[];
   upsertedDocumentos: string[];

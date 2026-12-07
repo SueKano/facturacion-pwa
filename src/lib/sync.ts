@@ -328,6 +328,7 @@ export async function syncWithSupabase(
       if (queueBeforePerfil.perfilDirty) {
         const liveQueue = getPendingSyncQueue(userId);
         liveQueue.perfilDirty = false;
+        liveQueue.perfilCountersManual = false;
         savePendingSyncQueue(userId, liveQueue);
       }
     } else if (
@@ -336,8 +337,10 @@ export async function syncWithSupabase(
       (localHasCompanyData && !remoteHasCompanyData) ||
       !remotePerfil
     ) {
+      // Los contadores nunca retroceden: si otro dispositivo ya usó números más altos este año,
+      // se conserva el mayor. Solo un cambio hecho a mano en Ajustes se sube tal cual.
       const shouldMergeCounters =
-        !queueBeforePerfil.perfilDirty &&
+        !queueBeforePerfil.perfilCountersManual &&
         remotePerfil &&
         remotePerfil.anio_facturacion === localPerfil.anio_facturacion;
 
@@ -393,6 +396,7 @@ export async function syncWithSupabase(
         if (latestPerfilNow.updated_at === localPerfil.updated_at) {
           const liveQueue = getPendingSyncQueue(userId);
           liveQueue.perfilDirty = false;
+          liveQueue.perfilCountersManual = false;
           savePendingSyncQueue(userId, liveQueue);
           resolvedPerfil = upsertedPerfilData
             ? normalizeRemotePerfil(

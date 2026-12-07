@@ -2,6 +2,7 @@ import React from 'react';
 import { Download } from 'lucide-react';
 import { Documento, PerfilEmpresa } from '../types';
 import {
+  findRepeatedNumbers,
   formatCurrencyES,
   formatDateES,
   formatInvoiceNumber,
@@ -15,6 +16,8 @@ interface HomeScreenProps {
   clientesCount: number;
   onNewPresupuesto: () => void;
   onNewFactura: () => void;
+  /** true mientras se comprueba en la nube el siguiente número antes de crear */
+  preparingNewDocument: boolean;
   onOpenHistorial: () => void;
   onOpenClientes: () => void;
   onOpenAjustes: () => void;
@@ -27,6 +30,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   clientesCount,
   onNewPresupuesto,
   onNewFactura,
+  preparingNewDocument,
   onOpenHistorial,
   onOpenClientes,
   onOpenAjustes,
@@ -42,6 +46,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const needsCompanySetup =
     !perfil.nombre_empresa.trim() || !perfil.cif.trim();
   const { canInstallPrompt, triggerInstall } = usePwaInstall();
+  const repeatedNumbers = findRepeatedNumbers(documentos);
 
   return (
     <main className="mx-auto max-w-4xl px-4 py-6 pb-20 space-y-6">
@@ -88,31 +93,78 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         </section>
       )}
 
+      {/* Aviso de números repetidos (p. ej. documentos creados a la vez en dos dispositivos sin conexión) */}
+      {repeatedNumbers.length > 0 && (
+        <section
+          role="alert"
+          className="rounded-xl border border-red-300 bg-red-50 p-5 space-y-3"
+        >
+          <div>
+            <h2 className="text-lg font-bold text-red-950 sm:text-xl">
+              Hay números repetidos
+            </h2>
+            <p className="mt-1 text-base text-red-900">
+              Puede pasar si se crearon a la vez en el móvil y en el ordenador sin
+              conexión. Abre el que quieras cambiar y pulsa "Darle el siguiente
+              número libre".
+            </p>
+          </div>
+          <ul className="space-y-3">
+            {repeatedNumbers.map((group) => (
+              <li key={`${group.tipo}-${group.numero}`} className="space-y-1.5">
+                <p className="text-base font-bold text-red-950 tabular-nums">
+                  {group.tipo === 'factura' ? 'Factura' : 'Presupuesto'} {group.numero}
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {group.documentos.map((doc) => (
+                    <button
+                      key={doc.id}
+                      type="button"
+                      onClick={() => onOpenDocumento(doc, 'editar')}
+                      className="min-h-[44px] rounded-lg border border-red-300 bg-white px-3.5 py-2 text-left text-sm font-semibold text-slate-800 hover:bg-red-100"
+                    >
+                      {doc.cliente_snapshot.nombre || 'Sin cliente'} ·{' '}
+                      <span className="tabular-nums">{formatDateES(doc.fecha)}</span>
+                    </button>
+                  ))}
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       {/* Acciones principales: Nuevo Presupuesto y Nueva Factura */}
       <section className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <button
           type="button"
           onClick={onNewFactura}
-          className="flex min-h-[96px] w-full flex-col justify-between rounded-xl bg-[#1B5E91] p-5 text-left text-white shadow-xs transition hover:bg-[#164d78] active:scale-[0.99]"
+          disabled={preparingNewDocument}
+          className="flex min-h-[96px] w-full flex-col justify-between rounded-xl bg-[#1B5E91] p-5 text-left text-white shadow-xs transition hover:bg-[#164d78] active:scale-[0.99] disabled:opacity-70"
         >
           <span className="text-2xl font-bold tracking-tight">
             Nueva Factura
           </span>
           <span className="mt-2 text-base font-medium text-blue-100 tabular-nums">
-            Siguiente n.º {nextInvoiceNum}
+            {preparingNewDocument
+              ? 'Comprobando el siguiente número...'
+              : `Siguiente n.º ${nextInvoiceNum}`}
           </span>
         </button>
 
         <button
           type="button"
           onClick={onNewPresupuesto}
-          className="flex min-h-[96px] w-full flex-col justify-between rounded-xl border border-slate-300 bg-white p-5 text-left text-slate-900 shadow-xs transition hover:border-[#1B5E91] hover:bg-slate-50 active:scale-[0.99]"
+          disabled={preparingNewDocument}
+          className="flex min-h-[96px] w-full flex-col justify-between rounded-xl border border-slate-300 bg-white p-5 text-left text-slate-900 shadow-xs transition hover:border-[#1B5E91] hover:bg-slate-50 active:scale-[0.99] disabled:opacity-70"
         >
           <span className="text-2xl font-bold tracking-tight text-[#1B5E91]">
             Nuevo Presupuesto
           </span>
           <span className="mt-2 text-base font-medium text-slate-600 tabular-nums">
-            Siguiente n.º {nextQuoteNum}
+            {preparingNewDocument
+              ? 'Comprobando el siguiente número...'
+              : `Siguiente n.º ${nextQuoteNum}`}
           </span>
         </button>
       </section>

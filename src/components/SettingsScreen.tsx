@@ -6,7 +6,10 @@ import { usePwaInstall } from '../utils/pwaInstall';
 
 interface SettingsScreenProps {
   perfil: PerfilEmpresa;
-  onSavePerfil: (nuevoPerfil: PerfilEmpresa) => Promise<void>;
+  onSavePerfil: (
+    nuevoPerfil: PerfilEmpresa,
+    options: { countersEdited: boolean }
+  ) => Promise<void>;
   onLogout: () => Promise<void>;
   userEmail: string;
 }
@@ -24,6 +27,8 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   const [savedBanner, setSavedBanner] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const lastPerfilUpdatedAtRef = useRef<string>(perfil.updated_at);
+  // Perfil con el que se empezó a editar: sirve para saber si se tocaron los contadores a mano
+  const editStartPerfilRef = useRef<PerfilEmpresa>(perfil);
   const { canInstallPrompt, isInstalled, triggerInstall } = usePwaInstall();
 
   useEffect(() => {
@@ -36,6 +41,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
 
     if (updatedExternally && (!isUnlocked || (formWasEmpty && incomingHasData))) {
       setFormData({ ...perfil });
+      editStartPerfilRef.current = perfil;
       setIsUnlocked(!perfil.nombre_empresa.trim() || !perfil.cif.trim());
     }
     lastPerfilUpdatedAtRef.current = perfil.updated_at;
@@ -43,12 +49,14 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
 
   const handleUnlock = () => {
     setFormData({ ...perfil });
+    editStartPerfilRef.current = perfil;
     setIsUnlocked(true);
     setSavedBanner(false);
   };
 
   const handleCancelEdit = () => {
     setFormData({ ...perfil });
+    editStartPerfilRef.current = perfil;
     setIsUnlocked(false);
   };
 
@@ -65,7 +73,12 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
         Number(formData.anio_facturacion) || new Date().getFullYear(),
       updated_at: new Date().toISOString()
     };
-    await onSavePerfil(updated);
+    const editStart = editStartPerfilRef.current;
+    const countersEdited =
+      updated.proximo_num_factura !== editStart.proximo_num_factura ||
+      updated.proximo_num_presupuesto !== editStart.proximo_num_presupuesto ||
+      updated.anio_facturacion !== editStart.anio_facturacion;
+    await onSavePerfil(updated, { countersEdited });
     setIsUnlocked(false);
     setSavedBanner(true);
   };
