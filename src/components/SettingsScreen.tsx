@@ -1,7 +1,8 @@
 import React, { useRef, useState } from 'react';
-import { Lock, Unlock } from 'lucide-react';
+import { Download, Lock, Unlock } from 'lucide-react';
 import { PerfilEmpresa } from '../types';
 import { formatInvoiceNumber, formatQuoteNumber } from '../utils/formatters';
+import { usePwaInstall } from '../utils/pwaInstall';
 
 interface SettingsScreenProps {
   perfil: PerfilEmpresa;
@@ -22,6 +23,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   const [formData, setFormData] = useState<PerfilEmpresa>({ ...perfil });
   const [savedBanner, setSavedBanner] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const { canInstallPrompt, isInstalled, triggerInstall } = usePwaInstall();
 
   const handleUnlock = () => {
     setFormData({ ...perfil });
@@ -400,6 +402,31 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
           )}
         </section>
       </form>
+
+      {!isInstalled && (
+        <section className="flex flex-col justify-between gap-3 rounded-xl border border-slate-200 bg-white p-5 shadow-2xs sm:flex-row sm:items-center">
+          <div>
+            <h2 className="text-lg font-bold text-slate-900">
+              Aplicación en el dispositivo
+            </h2>
+            <p className="mt-0.5 text-base text-slate-600">
+              {canInstallPrompt
+                ? 'Instala la aplicación para abrirla directamente desde tu pantalla de inicio.'
+                : 'Para instalarla, abre el menú del navegador (⋮) y pulsa "Instalar aplicación" o "Añadir a pantalla de inicio".'}
+            </p>
+          </div>
+          {canInstallPrompt && (
+            <button
+              type="button"
+              onClick={triggerInstall}
+              className="flex min-h-[48px] shrink-0 items-center justify-center gap-2 rounded-lg bg-[#1B5E91] px-5 py-2.5 text-base font-bold text-white hover:bg-[#164d78]"
+            >
+              <Download className="h-5 w-5 shrink-0" aria-hidden="true" />
+              <span>Instalar aplicación</span>
+            </button>
+          )}
+        </section>
+      )}
 
       <section className="flex flex-col justify-between gap-3 rounded-xl border border-slate-200 bg-white p-5 shadow-2xs sm:flex-row sm:items-center">
         <div>

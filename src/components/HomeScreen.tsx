@@ -1,4 +1,5 @@
 import React from 'react';
+import { Download } from 'lucide-react';
 import { Documento, PerfilEmpresa } from '../types';
 import {
   formatCurrencyES,
@@ -6,6 +7,7 @@ import {
   formatInvoiceNumber,
   formatQuoteNumber
 } from '../utils/formatters';
+import { usePwaInstall } from '../utils/pwaInstall';
 
 interface HomeScreenProps {
   perfil: PerfilEmpresa;
@@ -39,9 +41,32 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const recentDocs = documentos.slice(0, 5);
   const needsCompanySetup =
     !perfil.nombre_empresa.trim() || !perfil.cif.trim();
+  const { canInstallPrompt, triggerInstall } = usePwaInstall();
 
   return (
     <main className="mx-auto max-w-4xl px-4 py-6 pb-20 space-y-6">
+      {/* Botón directo para instalar como aplicación nativa cuando el navegador lo permite */}
+      {canInstallPrompt && (
+        <section className="flex flex-col justify-between gap-3 rounded-xl border border-[#1B5E91]/30 bg-white p-4 shadow-2xs sm:flex-row sm:items-center">
+          <div>
+            <h2 className="text-lg font-bold text-slate-900">
+              Instalar aplicación en este dispositivo
+            </h2>
+            <p className="text-sm text-slate-600 sm:text-base">
+              Añade el icono directo a tu pantalla de inicio para abrirla como una app.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={triggerInstall}
+            className="flex min-h-[48px] shrink-0 items-center justify-center gap-2 rounded-lg bg-[#1B5E91] px-5 py-2.5 text-base font-bold text-white hover:bg-[#164d78]"
+          >
+            <Download className="h-5 w-5 shrink-0" aria-hidden="true" />
+            <span>Instalar aplicación</span>
+          </button>
+        </section>
+      )}
+
       {/* Aviso de primera configuración si aún no ha rellenado sus datos fiscales */}
       {needsCompanySetup && (
         <section className="rounded-xl border border-amber-300 bg-amber-50 p-5 space-y-3">
