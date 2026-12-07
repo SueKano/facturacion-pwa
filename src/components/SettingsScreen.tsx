@@ -300,7 +300,27 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
           <div className="space-y-4">
             <div>
               <label className="mb-1 block text-base font-semibold text-slate-700">
-                Empresa
+                Nombre comercial (opcional)
+              </label>
+              <input
+                type="text"
+                disabled={!isUnlocked}
+                value={formData.nombre_comercial || ''}
+                onChange={(e) =>
+                  setFormData({ ...formData, nombre_comercial: e.target.value })
+                }
+                placeholder="Ej: INSTALVERT"
+                className="min-h-[50px] w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-lg font-semibold text-slate-900 disabled:bg-slate-100 disabled:text-slate-700"
+              />
+              <p className="mt-1 text-sm text-slate-500">
+                Sale en grande en la cabecera de facturas y presupuestos, con la
+                razón social debajo.
+              </p>
+            </div>
+
+            <div>
+              <label className="mb-1 block text-base font-semibold text-slate-700">
+                Razón social
               </label>
               <input
                 type="text"

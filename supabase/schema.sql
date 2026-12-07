@@ -24,6 +24,7 @@ CREATE TABLE IF NOT EXISTS public.perfil_empresa (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   nombre_empresa TEXT NOT NULL DEFAULT '',
+  nombre_comercial TEXT NOT NULL DEFAULT '',
   cif TEXT NOT NULL DEFAULT '',
   direccion TEXT NOT NULL DEFAULT '',
   telefonos TEXT NOT NULL DEFAULT '',
@@ -38,6 +39,10 @@ CREATE TABLE IF NOT EXISTS public.perfil_empresa (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   CONSTRAINT perfil_empresa_user_id_unique UNIQUE (user_id)
 );
+
+-- Bases de datos creadas antes de existir el nombre comercial
+ALTER TABLE public.perfil_empresa
+  ADD COLUMN IF NOT EXISTS nombre_comercial TEXT NOT NULL DEFAULT '';
 
 DROP TRIGGER IF EXISTS trg_perfil_empresa_updated_at ON public.perfil_empresa;
 CREATE TRIGGER trg_perfil_empresa_updated_at

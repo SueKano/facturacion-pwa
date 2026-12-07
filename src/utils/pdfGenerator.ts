@@ -121,11 +121,13 @@ export function createInstalvertPdf(documento: Documento, perfil: PerfilEmpresa)
   const rightX = pageWidth - margin;
   // El nombre nunca puede invadir el logo
   const headerTextMaxWidth = rightX - (margin + logoSize + 6);
+  // Nombre comercial en grande y razón social debajo; sin nombre comercial, solo la razón social
+  const nombreComercial = perfil.nombre_comercial?.trim() || '';
   pdf.setTextColor(27, 94, 145);
   pdf.setFont('helvetica', 'bold');
   const nombreCabecera = fitTextToWidth(
     pdf,
-    perfil.nombre_empresa || 'Empresa',
+    nombreComercial || perfil.nombre_empresa || 'Empresa',
     headerTextMaxWidth,
     12,
     9
@@ -135,8 +137,25 @@ export function createInstalvertPdf(documento: Documento, perfil: PerfilEmpresa)
     lineHeightFactor: LINE_HEIGHT_FACTOR
   });
   // Si el nombre ocupa más de una línea, el resto de datos baja lo mismo
-  const headerShift =
+  let headerShift =
     (nombreCabecera.lines.length - 1) * nombreCabecera.lineHeight;
+
+  if (nombreComercial && perfil.nombre_empresa) {
+    pdf.setTextColor(51, 65, 85);
+    pdf.setFont('helvetica', 'bold');
+    const razonSocial = fitTextToWidth(
+      pdf,
+      perfil.nombre_empresa,
+      headerTextMaxWidth,
+      9,
+      7.5
+    );
+    pdf.text(razonSocial.lines, rightX, y + headerShift + 9.3, {
+      align: 'right',
+      lineHeightFactor: LINE_HEIGHT_FACTOR
+    });
+    headerShift += 4.8 + (razonSocial.lines.length - 1) * razonSocial.lineHeight;
+  }
 
   pdf.setTextColor(15, 23, 42);
   pdf.setFont('helvetica', 'bold');

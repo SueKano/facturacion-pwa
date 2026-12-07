@@ -190,10 +190,17 @@ export const A4DocumentPreview: React.FC<A4DocumentPreviewProps> = ({
                   />
 
                   <div className="text-right space-y-0.5">
+                    {/* Nombre comercial en grande y razón social debajo (si hay nombre comercial) */}
                     <h1 className="text-xl font-bold text-[#1B5E91]">
-                      {perfil.nombre_empresa ||
+                      {perfil.nombre_comercial?.trim() ||
+                        perfil.nombre_empresa ||
                         'Nombre de tu empresa (configurar en Ajustes)'}
                     </h1>
+                    {perfil.nombre_comercial?.trim() && perfil.nombre_empresa && (
+                      <p className="text-sm font-bold text-slate-700">
+                        {perfil.nombre_empresa}
+                      </p>
+                    )}
                     <p className="text-base font-bold text-slate-900 tabular-nums">
                       CIF: {perfil.cif}
                     </p>

@@ -81,6 +81,7 @@ function normalizeRemotePerfil(
     id: remoteRaw.id || fallback.id,
     user_id: remoteRaw.user_id || fallback.user_id,
     nombre_empresa: remoteRaw.nombre_empresa ?? '',
+    nombre_comercial: remoteRaw.nombre_comercial ?? '',
     cif: remoteRaw.cif ?? '',
     direccion: remoteRaw.direccion ?? '',
     telefonos: remoteRaw.telefonos ?? '',
@@ -363,6 +364,7 @@ export async function syncWithSupabase(
       const payload = {
         user_id: userId,
         nombre_empresa: perfilToUpload.nombre_empresa || '',
+        nombre_comercial: perfilToUpload.nombre_comercial || '',
         cif: perfilToUpload.cif || '',
         direccion: perfilToUpload.direccion || '',
         telefonos: perfilToUpload.telefonos || '',

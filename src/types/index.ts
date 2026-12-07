@@ -8,6 +8,8 @@ export interface PerfilEmpresa {
   id: string;
   user_id?: string;
   nombre_empresa: string;
+  /** Nombre comercial (p. ej. "INSTALVERT"): sale grande en la cabecera, con la razón social debajo */
+  nombre_comercial?: string;
   cif: string;
   direccion: string;
   telefonos: string;

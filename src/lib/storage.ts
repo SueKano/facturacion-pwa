@@ -59,6 +59,7 @@ const currentYear = new Date().getFullYear();
 export const DEFAULT_PERFIL_EMPRESA: PerfilEmpresa = {
   id: '00000000-0000-4000-8000-000000000001',
   nombre_empresa: '',
+  nombre_comercial: '',
   cif: '',
   direccion: '',
   telefonos: '',
