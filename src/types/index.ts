@@ -51,10 +51,13 @@ export interface PartidaTrabajo {
   /** Etiqueta completa cuando la cantidad incluye unidad o letras (ej. "1 UD", "14 m2") */
   cantidad_texto?: string;
   precio_unitario: number;
+  /** Porcentaje de descuento sobre el importe sin IVA de este trabajo (0 a 100, admite decimales como 0.5) */
+  descuento_porcentaje?: number;
   subtotal: number;
-  /** Texto temporal mientras el usuario escribe (permite escribir "12," o "14 ") */
+  /** Texto temporal mientras el usuario escribe (permite escribir "12,", "0,5" o "14 ") */
   cantidad_input?: string;
   precio_input?: string;
+  descuento_input?: string;
 }
 
 export interface TrabajoFrecuente {

@@ -10,12 +10,15 @@ import {
 } from '../types';
 import {
   calculateDocumentTotals,
+  calculateLineSubtotal,
   formatCurrencyES,
   formatDateES,
+  formatDiscountES,
   formatEditableDecimal,
   normalizeSpanishPhone,
   normalizeSpanishTaxId,
   parseDecimalInput,
+  parseDiscountInput,
   parseQuantityInput,
   round2,
   validateSpanishPhone,
@@ -273,7 +276,7 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
 
   const handlePartidaNumberChange = (
     index: number,
-    field: 'cantidad' | 'precio_unitario',
+    field: 'cantidad' | 'precio_unitario' | 'descuento_porcentaje',
     rawInput: string
   ) => {
     if (!documento) return;
@@ -288,7 +291,26 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
           cantidad,
           cantidad_texto,
           cantidad_input: rawInput,
-          subtotal: round2(cantidad * partida.precio_unitario)
+          subtotal: calculateLineSubtotal(
+            cantidad,
+            partida.precio_unitario,
+            partida.descuento_porcentaje
+          )
+        };
+      }
+
+      if (field === 'descuento_porcentaje') {
+        const { descuento_porcentaje, sanitizedInput } =
+          parseDiscountInput(rawInput);
+        return {
+          ...partida,
+          descuento_porcentaje,
+          descuento_input: sanitizedInput,
+          subtotal: calculateLineSubtotal(
+            partida.cantidad,
+            partida.precio_unitario,
+            descuento_porcentaje
+          )
         };
       }
 
@@ -297,7 +319,11 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
         ...partida,
         precio_unitario: precioUnitario,
         precio_input: rawInput,
-        subtotal: round2(partida.cantidad * precioUnitario)
+        subtotal: calculateLineSubtotal(
+          partida.cantidad,
+          precioUnitario,
+          partida.descuento_porcentaje
+        )
       };
     });
 
@@ -306,10 +332,15 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
 
   const handlePartidaNumberBlur = (
     index: number,
-    field: 'cantidad' | 'precio_unitario'
+    field: 'cantidad' | 'precio_unitario' | 'descuento_porcentaje'
   ) => {
     if (!documento) return;
-    const inputField = field === 'cantidad' ? 'cantidad_input' : 'precio_input';
+    const inputField =
+      field === 'cantidad'
+        ? 'cantidad_input'
+        : field === 'descuento_porcentaje'
+          ? 'descuento_input'
+          : 'precio_input';
     const next = documento.partidas.map((partida, idx) => {
       if (idx !== index) return partida;
       return {
@@ -336,19 +367,23 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
   const handlePickTrabajoFrecuente = (trabajo: TrabajoFrecuente) => {
     if (!documento || frequentPickerTargetIndex === null) return;
     const targetIdx = frequentPickerTargetIndex;
-    const next = documento.partidas.map((p, idx) => {
-      if (idx !== targetIdx) return p;
+    const next = documento.partidas.map((partida, idx) => {
+      if (idx !== targetIdx) return partida;
       const nuevoPrecio =
         trabajo.precio_orientativo > 0
           ? trabajo.precio_orientativo
-          : p.precio_unitario;
+          : partida.precio_unitario;
       return {
-        ...p,
+        ...partida,
         titulo: trabajo.titulo,
         descripcion: trabajo.descripcion,
         precio_unitario: nuevoPrecio,
         precio_input: undefined,
-        subtotal: round2(p.cantidad * nuevoPrecio)
+        subtotal: calculateLineSubtotal(
+          partida.cantidad,
+          nuevoPrecio,
+          partida.descuento_porcentaje
+        )
       };
     });
     updateDocWithTotals({}, next);
@@ -749,6 +784,20 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
                     ? partida.precio_input
                     : formatEditableDecimal(partida.precio_unitario);
 
+                const descuentoDisplay =
+                  partida.descuento_input !== undefined
+                    ? partida.descuento_input
+                    : formatEditableDecimal(partida.descuento_porcentaje ?? 0);
+
+                const importeBrutoLinea = round2(
+                  partida.cantidad * partida.precio_unitario
+                );
+                const ahorroDescuentoLinea = round2(
+                  importeBrutoLinea - partida.subtotal
+                );
+                const tieneDescuentoLinea =
+                  (partida.descuento_porcentaje ?? 0) > 0;
+
                 const hasMultiplePartidas = documento.partidas.length > 1;
                 const cleanTitle = (partida.titulo || '').trim().toUpperCase();
                 const matchedFrequent =
@@ -843,7 +892,7 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
                       />
                     </div>
 
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                    <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                       <div>
                         <label className="mb-1 block text-base font-semibold text-slate-700">
                           Cantidad
@@ -875,11 +924,11 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
                           type="text"
                           inputMode="decimal"
                           value={precioDisplay}
-                          onChange={(e) =>
+                          onChange={(event) =>
                             handlePartidaNumberChange(
                               index,
                               'precio_unitario',
-                              e.target.value
+                              event.target.value
                             )
                           }
                           onBlur={() =>
@@ -890,13 +939,53 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
                         />
                       </div>
 
-                      <div className="flex flex-col justify-center rounded-lg border border-slate-300 bg-white px-4 py-2.5">
+                      <div>
+                        <label className="mb-1 block text-base font-semibold text-slate-700">
+                          Descuento (%)
+                        </label>
+                        <div className="relative">
+                          <input
+                            type="text"
+                            inputMode="decimal"
+                            value={descuentoDisplay}
+                            onChange={(event) =>
+                              handlePartidaNumberChange(
+                                index,
+                                'descuento_porcentaje',
+                                event.target.value
+                              )
+                            }
+                            onBlur={() =>
+                              handlePartidaNumberBlur(
+                                index,
+                                'descuento_porcentaje'
+                              )
+                            }
+                            placeholder="0"
+                            className="min-h-[50px] w-full rounded-lg border border-slate-300 bg-white pl-3.5 pr-8 py-2.5 text-lg font-bold text-slate-900 tabular-nums"
+                          />
+                          <span
+                            aria-hidden="true"
+                            className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-base font-bold text-slate-400"
+                          >
+                            %
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-col justify-center rounded-lg border border-slate-300 bg-white px-3.5 py-2">
                         <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                          Importe de este trabajo
+                          Importe sin IVA
                         </span>
                         <span className="mt-0.5 text-xl font-bold text-slate-900 tabular-nums">
                           {formatCurrencyES(partida.subtotal)}
                         </span>
+                        {tieneDescuentoLinea && ahorroDescuentoLinea > 0 && (
+                          <span className="text-xs font-semibold text-emerald-700 tabular-nums">
+                            Dto. {formatDiscountES(partida.descuento_porcentaje)} (-
+                            {formatCurrencyES(ahorroDescuentoLinea)})
+                          </span>
+                        )}
                       </div>
                     </div>
 

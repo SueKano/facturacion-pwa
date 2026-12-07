@@ -4,6 +4,7 @@ import {
   buildDescriptivePdfFilename,
   formatCurrencyES,
   formatDateES,
+  formatDiscountES,
   formatQuantityDisplay
 } from './formatters';
 
@@ -241,9 +242,18 @@ export function createInstalvertPdf(documento: Documento, perfil: PerfilEmpresa)
     y += 9.5;
   }
 
+  const hasAnyDiscount = documento.partidas.some(
+    (partida) => (partida.descuento_porcentaje ?? 0) > 0
+  );
+
   const colConceptoX = margin + 3;
-  const colCantX = margin + contentWidth - 50;
-  const colPrecioX = margin + contentWidth - 27;
+  const colCantX = hasAnyDiscount
+    ? margin + contentWidth - 63
+    : margin + contentWidth - 50;
+  const colPrecioX = hasAnyDiscount
+    ? margin + contentWidth - 42
+    : margin + contentWidth - 27;
+  const colDtoX = margin + contentWidth - 27.5;
   const colSubtotalX = pageWidth - margin - 3;
 
   const drawTableHeader = (topY: number) => {
@@ -255,14 +265,17 @@ export function createInstalvertPdf(documento: Documento, perfil: PerfilEmpresa)
     pdf.text('DESCRIPCIÓN DE LOS TRABAJOS', colConceptoX, topY + 5.1);
     pdf.text('CANT.', colCantX, topY + 5.1, { align: 'right' });
     pdf.text('PRECIO', colPrecioX, topY + 5.1, { align: 'right' });
+    if (hasAnyDiscount) {
+      pdf.text('DTO.', colDtoX, topY + 5.1, { align: 'right' });
+    }
     pdf.text('IMPORTE', colSubtotalX, topY + 5.1, { align: 'right' });
     return topY + 7.5;
   };
 
   y = drawTableHeader(y);
 
-  const descMaxWidth = contentWidth - 76;
-  const cantMaxWidth = 22;
+  const descMaxWidth = hasAnyDiscount ? contentWidth - 89 : contentWidth - 76;
+  const cantMaxWidth = hasAnyDiscount ? 20 : 22;
 
   documento.partidas.forEach((partida, idx) => {
     const titleText = (partida.titulo || `Trabajo ${idx + 1}`).toUpperCase();
@@ -311,6 +324,11 @@ export function createInstalvertPdf(documento: Documento, perfil: PerfilEmpresa)
     pdf.text(formatCurrencyES(partida.precio_unitario), colPrecioX, y + 5.5, {
       align: 'right'
     });
+    if (hasAnyDiscount) {
+      pdf.text(formatDiscountES(partida.descuento_porcentaje), colDtoX, y + 5.5, {
+        align: 'right'
+      });
+    }
 
     pdf.setFont('helvetica', 'bold');
     pdf.text(formatCurrencyES(partida.subtotal), colSubtotalX, y + 5.5, { align: 'right' });

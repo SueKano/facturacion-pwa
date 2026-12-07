@@ -5,6 +5,7 @@ import {
   buildDescriptivePdfFilename,
   formatCurrencyES,
   formatDateES,
+  formatDiscountES,
   formatQuantityDisplay
 } from '../utils/formatters';
 import {
@@ -90,6 +91,9 @@ export const A4DocumentPreview: React.FC<A4DocumentPreviewProps> = ({
 
   const activeScale = isZoomed ? 1 : fitScale;
   const canToggleZoom = fitScale < 0.96;
+  const hasAnyDiscount = documento.partidas.some(
+    (partida) => (partida.descuento_porcentaje ?? 0) > 0
+  );
 
   return (
     <div className="space-y-5 pb-28">
@@ -273,10 +277,23 @@ export const A4DocumentPreview: React.FC<A4DocumentPreviewProps> = ({
                         <th className="w-24 py-2.5 px-2.5 text-right text-xs font-bold uppercase tracking-wider">
                           Cant.
                         </th>
-                        <th className="w-28 py-2.5 px-3 text-right text-xs font-bold uppercase tracking-wider">
+                        <th
+                          className={`${
+                            hasAnyDiscount ? 'w-24' : 'w-28'
+                          } py-2.5 px-3 text-right text-xs font-bold uppercase tracking-wider`}
+                        >
                           Precio
                         </th>
-                        <th className="w-32 py-2.5 px-3.5 text-right text-xs font-bold uppercase tracking-wider">
+                        {hasAnyDiscount && (
+                          <th className="w-16 py-2.5 px-2.5 text-right text-xs font-bold uppercase tracking-wider">
+                            Dto.
+                          </th>
+                        )}
+                        <th
+                          className={`${
+                            hasAnyDiscount ? 'w-28' : 'w-32'
+                          } py-2.5 px-3.5 text-right text-xs font-bold uppercase tracking-wider`}
+                        >
                           Importe
                         </th>
                       </tr>
@@ -300,6 +317,11 @@ export const A4DocumentPreview: React.FC<A4DocumentPreviewProps> = ({
                           <td className="py-3 px-3 text-right align-top text-sm text-slate-800 tabular-nums whitespace-nowrap">
                             {formatCurrencyES(partida.precio_unitario)}
                           </td>
+                          {hasAnyDiscount && (
+                            <td className="py-3 px-2.5 text-right align-top text-sm text-slate-700 tabular-nums whitespace-nowrap">
+                              {formatDiscountES(partida.descuento_porcentaje)}
+                            </td>
+                          )}
                           <td className="py-3 px-3.5 text-right align-top text-sm font-bold text-slate-900 tabular-nums whitespace-nowrap">
                             {formatCurrencyES(partida.subtotal)}
                           </td>

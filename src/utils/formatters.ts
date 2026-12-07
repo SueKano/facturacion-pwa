@@ -169,6 +169,97 @@ export function formatQuantityDisplay(
 }
 
 /**
+ * Limita cualquier porcentaje de descuento al rango válido [0, 100] con hasta 2 decimales.
+ */
+export function clampDiscountPercentage(value: number | undefined | null): number {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) {
+    return 0;
+  }
+  if (value >= 100) {
+    return 100;
+  }
+  return round2(value);
+}
+
+/**
+ * Procesa la entrada de descuento en tiempo real garantizando:
+ * - Nunca menor que 0 ni mayor que 100.
+ * - Soporte de decimales con coma o punto (ej. "0,5" -> 0.5%).
+ */
+export function parseDiscountInput(
+  raw: string | number | undefined | null
+): { descuento_porcentaje: number; sanitizedInput: string } {
+  if (typeof raw === 'number') {
+    const clamped = clampDiscountPercentage(raw);
+    return {
+      descuento_porcentaje: clamped,
+      sanitizedInput: clamped > 0 ? formatQuantityNumber(clamped) : ''
+    };
+  }
+
+  const str = String(raw ?? '');
+  if (!str.trim()) {
+    return { descuento_porcentaje: 0, sanitizedInput: '' };
+  }
+
+  if (str.trim().startsWith('-')) {
+    const hasDigits = /\d/.test(str);
+    return { descuento_porcentaje: 0, sanitizedInput: hasDigits ? '0' : '' };
+  }
+
+  const cleanedChars = str.replace(/[^0-9.,]/g, '');
+  if (!cleanedChars) {
+    return { descuento_porcentaje: 0, sanitizedInput: '' };
+  }
+
+  const normalizedForParse =
+    cleanedChars.startsWith(',') || cleanedChars.startsWith('.')
+      ? `0${cleanedChars}`
+      : cleanedChars;
+
+  const rawNumeric = parseDecimalInput(normalizedForParse);
+  if (rawNumeric < 0) {
+    return { descuento_porcentaje: 0, sanitizedInput: '0' };
+  }
+
+  if (rawNumeric > 100 || (rawNumeric === 100 && /[.,]/.test(cleanedChars))) {
+    return { descuento_porcentaje: 100, sanitizedInput: '100' };
+  }
+
+  return {
+    descuento_porcentaje: clampDiscountPercentage(rawNumeric),
+    sanitizedInput: cleanedChars
+  };
+}
+
+/**
+ * Formatea un porcentaje de descuento para mostrar en tablas A4 y PDF (ej. 0.5 -> "0,5%").
+ */
+export function formatDiscountES(descuento?: number): string {
+  const safe = clampDiscountPercentage(descuento);
+  if (safe <= 0) return '—';
+  return `${formatQuantityNumber(safe)}%`;
+}
+
+/**
+ * Calcula el importe sin IVA (base imponible) de una línea de trabajo aplicando su descuento.
+ */
+export function calculateLineSubtotal(
+  cantidad: number,
+  precioUnitario: number,
+  descuentoPorcentaje = 0
+): number {
+  const safeCantidad = round2(cantidad >= 0 ? cantidad : 0);
+  const safePrecio = round2(precioUnitario >= 0 ? precioUnitario : 0);
+  const safeDescuento = clampDiscountPercentage(descuentoPorcentaje);
+  const importeBruto = round2(safeCantidad * safePrecio);
+  if (safeDescuento <= 0) {
+    return importeBruto;
+  }
+  return round2(importeBruto * ((100 - safeDescuento) / 100));
+}
+
+/**
  * Convierte fecha ISO "YYYY-MM-DD" a formato español "DD-MM-YYYY" (ej. 23-11-2026)
  */
 export function formatDateES(isoDate: string): string {
@@ -203,12 +294,22 @@ export function calculateDocumentTotals(
 } {
   const partidasActualizadas = partidas.map((partida) => {
     const cantidad = round2(partida.cantidad >= 0 ? partida.cantidad : 0);
-    const precio_unitario = round2(partida.precio_unitario >= 0 ? partida.precio_unitario : 0);
-    const subtotal = round2(cantidad * precio_unitario);
+    const precio_unitario = round2(
+      partida.precio_unitario >= 0 ? partida.precio_unitario : 0
+    );
+    const descuento_porcentaje = clampDiscountPercentage(
+      partida.descuento_porcentaje
+    );
+    const subtotal = calculateLineSubtotal(
+      cantidad,
+      precio_unitario,
+      descuento_porcentaje
+    );
     return {
       ...partida,
       cantidad,
       precio_unitario,
+      descuento_porcentaje,
       subtotal
     };
   });

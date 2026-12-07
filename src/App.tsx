@@ -371,7 +371,8 @@ export const App: React.FC = () => {
         ...partida,
         id: generateUUID(),
         cantidad_input: undefined,
-        precio_input: undefined
+        precio_input: undefined,
+        descuento_input: undefined
       })),
       iva_porcentaje: presupuesto.iva_porcentaje,
       base_imponible: presupuesto.base_imponible,
@@ -432,7 +433,8 @@ export const App: React.FC = () => {
         ...partida,
         id: generateUUID(),
         cantidad_input: undefined,
-        precio_input: undefined
+        precio_input: undefined,
+        descuento_input: undefined
       })),
       presupuesto_origen_id: null,
       presupuesto_origen_numero: null,

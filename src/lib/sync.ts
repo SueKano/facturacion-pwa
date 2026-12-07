@@ -162,7 +162,9 @@ export async function syncWithSupabase(currentState: {
           ubicacion_obra: doc.ubicacion_obra,
           cliente_id: doc.cliente_id,
           cliente_snapshot: doc.cliente_snapshot,
-          partidas: doc.partidas.map(({ cantidad_input, precio_input, ...rest }) => rest),
+          partidas: doc.partidas.map(
+            ({ cantidad_input, precio_input, descuento_input, ...rest }) => rest
+          ),
           iva_porcentaje: doc.iva_porcentaje,
           base_imponible: doc.base_imponible,
           iva_importe: doc.iva_importe,
