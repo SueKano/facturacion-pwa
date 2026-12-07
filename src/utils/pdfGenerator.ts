@@ -4,7 +4,7 @@ import {
   buildDescriptivePdfFilename,
   formatCurrencyES,
   formatDateES,
-  formatNumberES
+  formatQuantityDisplay
 } from './formatters';
 
 /**
@@ -242,7 +242,7 @@ export function createInstalvertPdf(documento: Documento, perfil: PerfilEmpresa)
   }
 
   const colConceptoX = margin + 3;
-  const colCantX = margin + contentWidth - 54;
+  const colCantX = margin + contentWidth - 50;
   const colPrecioX = margin + contentWidth - 27;
   const colSubtotalX = pageWidth - margin - 3;
 
@@ -261,7 +261,8 @@ export function createInstalvertPdf(documento: Documento, perfil: PerfilEmpresa)
 
   y = drawTableHeader(y);
 
-  const descMaxWidth = contentWidth - 65;
+  const descMaxWidth = contentWidth - 76;
+  const cantMaxWidth = 22;
 
   documento.partidas.forEach((partida, idx) => {
     const titleText = (partida.titulo || `Trabajo ${idx + 1}`).toUpperCase();
@@ -269,11 +270,17 @@ export function createInstalvertPdf(documento: Documento, perfil: PerfilEmpresa)
     const descLines = partida.descripcion?.trim()
       ? (pdf.splitTextToSize(partida.descripcion.trim(), descMaxWidth) as string[])
       : [];
+    const cantLines = pdf.splitTextToSize(
+      formatQuantityDisplay(partida),
+      cantMaxWidth
+    ) as string[];
 
-    const rowHeight = Math.max(
-      10,
-      titleLines.length * 4.3 + (descLines.length > 0 ? descLines.length * 4 + 1.5 : 0) + 4.5
-    );
+    const textBlockHeight =
+      titleLines.length * 4.3 +
+      (descLines.length > 0 ? descLines.length * 4 + 1.5 : 0) +
+      4.5;
+    const cantBlockHeight = cantLines.length * 4.3 + 4.5;
+    const rowHeight = Math.max(10, textBlockHeight, cantBlockHeight);
 
     if (y + rowHeight > pageHeight - 72) {
       pdf.addPage();
@@ -300,7 +307,7 @@ export function createInstalvertPdf(documento: Documento, perfil: PerfilEmpresa)
     pdf.setTextColor(15, 23, 42);
     pdf.setFont('helvetica', 'normal');
     pdf.setFontSize(9);
-    pdf.text(formatNumberES(partida.cantidad, false), colCantX, y + 5.5, { align: 'right' });
+    pdf.text(cantLines, colCantX, y + 5.5, { align: 'right' });
     pdf.text(formatCurrencyES(partida.precio_unitario), colPrecioX, y + 5.5, {
       align: 'right'
     });

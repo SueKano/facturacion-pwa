@@ -369,7 +369,9 @@ export const App: React.FC = () => {
       cliente_snapshot: { ...presupuesto.cliente_snapshot },
       partidas: presupuesto.partidas.map((partida) => ({
         ...partida,
-        id: generateUUID()
+        id: generateUUID(),
+        cantidad_input: undefined,
+        precio_input: undefined
       })),
       iva_porcentaje: presupuesto.iva_porcentaje,
       base_imponible: presupuesto.base_imponible,

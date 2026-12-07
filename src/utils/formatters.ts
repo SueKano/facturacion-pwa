@@ -1,4 +1,4 @@
-import { Documento, PartidaTrabajo, PerfilEmpresa } from '../types';
+import type { Documento, PartidaTrabajo, PerfilEmpresa } from '../types';
 
 /**
  * Redondea siempre a 2 decimales evitando errores de coma flotante en JavaScript.
@@ -97,6 +97,75 @@ export function formatEditableDecimal(amount: number): string {
   if (safe === 0) return '';
   if (Number.isInteger(safe)) return String(safe);
   return String(safe).replace('.', ',');
+}
+
+/**
+ * Formatea la parte numérica de una cantidad con coma española sin ceros innecesarios
+ * (ej. 14 -> "14", 12.5 -> "12,5", 12.75 -> "12,75").
+ */
+export function formatQuantityNumber(amount: number): string {
+  const safe = round2(amount || 0);
+  if (Number.isInteger(safe)) return String(safe);
+  return String(safe).replace('.', ',');
+}
+
+/**
+ * Extrae el valor numérico inicial y la unidad opcional de un campo de cantidad
+ * que puede incluir letras (ej. "1 UD", "14 m2", "12,5 m²", "1.250,50 m3").
+ * Nunca concatena dígitos pertenecientes a la unidad (como el "2" de "m2").
+ */
+export function parseQuantityInput(
+  raw: string | number | undefined | null
+): { cantidad: number; cantidad_texto?: string } {
+  if (typeof raw === 'number') {
+    const safe = Number.isFinite(raw) && raw >= 0 ? round2(raw) : 0;
+    return { cantidad: safe, cantidad_texto: undefined };
+  }
+
+  const trimmed = String(raw ?? '').trim();
+  if (!trimmed) {
+    return { cantidad: 0, cantidad_texto: undefined };
+  }
+
+  const match = trimmed.match(
+    /^\s*([+-]?(?:\d+(?:[.,]\d+)*|[.,]\d+))[.,]?\s*(.*)$/
+  );
+  if (!match) {
+    return { cantidad: 0, cantidad_texto: undefined };
+  }
+
+  const rawNumberToken =
+    match[1].startsWith(',') || match[1].startsWith('.')
+      ? `0${match[1]}`
+      : match[1];
+  const parsedNumber = parseDecimalInput(rawNumberToken);
+  const cantidad = parsedNumber >= 0 ? parsedNumber : 0;
+
+  const cleanUnit = (match[2] || '').trim().replace(/\s+/g, ' ').slice(0, 24);
+  if (!cleanUnit) {
+    return { cantidad, cantidad_texto: undefined };
+  }
+
+  const needsSpace = /^[a-zA-ZÁÉÍÓÚÜÑáéíóúüñ]/.test(cleanUnit);
+  const cantidad_texto = `${formatQuantityNumber(cantidad)}${
+    needsSpace ? ' ' : ''
+  }${cleanUnit}`;
+
+  return { cantidad, cantidad_texto };
+}
+
+/**
+ * Devuelve la cantidad lista para mostrar en la vista previa A4 y en el PDF
+ * (ej. "1 UD", "14 m2" o "14").
+ */
+export function formatQuantityDisplay(
+  partida: Pick<PartidaTrabajo, 'cantidad' | 'cantidad_texto'>
+): string {
+  const customText = partida.cantidad_texto?.trim();
+  if (customText) {
+    return customText;
+  }
+  return formatNumberES(partida.cantidad, false);
 }
 
 /**

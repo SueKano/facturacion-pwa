@@ -5,7 +5,7 @@ import {
   buildDescriptivePdfFilename,
   formatCurrencyES,
   formatDateES,
-  formatNumberES
+  formatQuantityDisplay
 } from '../utils/formatters';
 import {
   downloadInstalvertPdf,
@@ -270,7 +270,7 @@ export const A4DocumentPreview: React.FC<A4DocumentPreviewProps> = ({
                         <th className="py-2.5 px-3.5 text-xs font-bold uppercase tracking-wider">
                           Descripción de los trabajos
                         </th>
-                        <th className="w-16 py-2.5 px-2 text-right text-xs font-bold uppercase tracking-wider">
+                        <th className="w-24 py-2.5 px-2.5 text-right text-xs font-bold uppercase tracking-wider">
                           Cant.
                         </th>
                         <th className="w-28 py-2.5 px-3 text-right text-xs font-bold uppercase tracking-wider">
@@ -294,8 +294,8 @@ export const A4DocumentPreview: React.FC<A4DocumentPreviewProps> = ({
                               </p>
                             )}
                           </td>
-                          <td className="py-3 px-2 text-right align-top text-sm font-medium text-slate-900 tabular-nums whitespace-nowrap">
-                            {formatNumberES(partida.cantidad, false)}
+                          <td className="py-3 px-2.5 text-right align-top text-sm font-medium text-slate-900 tabular-nums whitespace-nowrap">
+                            {formatQuantityDisplay(partida)}
                           </td>
                           <td className="py-3 px-3 text-right align-top text-sm text-slate-800 tabular-nums whitespace-nowrap">
                             {formatCurrencyES(partida.precio_unitario)}

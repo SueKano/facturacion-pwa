@@ -16,6 +16,7 @@ import {
   normalizeSpanishPhone,
   normalizeSpanishTaxId,
   parseDecimalInput,
+  parseQuantityInput,
   round2,
   validateSpanishPhone,
   validateSpanishTaxId
@@ -276,19 +277,27 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
     rawInput: string
   ) => {
     if (!documento) return;
-    const numericValue = parseDecimalInput(rawInput);
-    const inputField = field === 'cantidad' ? 'cantidad_input' : 'precio_input';
 
-    const next = documento.partidas.map((p, idx) => {
-      if (idx !== index) return p;
-      const cantidad = field === 'cantidad' ? numericValue : p.cantidad;
-      const precio_unitario =
-        field === 'precio_unitario' ? numericValue : p.precio_unitario;
+    const next = documento.partidas.map((partida, idx) => {
+      if (idx !== index) return partida;
+
+      if (field === 'cantidad') {
+        const { cantidad, cantidad_texto } = parseQuantityInput(rawInput);
+        return {
+          ...partida,
+          cantidad,
+          cantidad_texto,
+          cantidad_input: rawInput,
+          subtotal: round2(cantidad * partida.precio_unitario)
+        };
+      }
+
+      const precioUnitario = parseDecimalInput(rawInput);
       return {
-        ...p,
-        [field]: numericValue,
-        [inputField]: rawInput,
-        subtotal: round2(cantidad * precio_unitario)
+        ...partida,
+        precio_unitario: precioUnitario,
+        precio_input: rawInput,
+        subtotal: round2(partida.cantidad * precioUnitario)
       };
     });
 
@@ -301,10 +310,10 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
   ) => {
     if (!documento) return;
     const inputField = field === 'cantidad' ? 'cantidad_input' : 'precio_input';
-    const next = documento.partidas.map((p, idx) => {
-      if (idx !== index) return p;
+    const next = documento.partidas.map((partida, idx) => {
+      if (idx !== index) return partida;
       return {
-        ...p,
+        ...partida,
         [inputField]: undefined
       };
     });
@@ -732,7 +741,8 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
                 const cantidadDisplay =
                   partida.cantidad_input !== undefined
                     ? partida.cantidad_input
-                    : formatEditableDecimal(partida.cantidad) || '1';
+                    : partida.cantidad_texto ||
+                      formatEditableDecimal(partida.cantidad);
 
                 const precioDisplay =
                   partida.precio_input !== undefined
@@ -840,13 +850,19 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
                         </label>
                         <input
                           type="text"
-                          inputMode="decimal"
+                          inputMode="text"
+                          autoComplete="off"
+                          spellCheck={false}
                           value={cantidadDisplay}
-                          onChange={(e) =>
-                            handlePartidaNumberChange(index, 'cantidad', e.target.value)
+                          onChange={(event) =>
+                            handlePartidaNumberChange(
+                              index,
+                              'cantidad',
+                              event.target.value
+                            )
                           }
                           onBlur={() => handlePartidaNumberBlur(index, 'cantidad')}
-                          placeholder="1"
+                          placeholder="Ej: 1, 1 UD, 14 m2"
                           className="min-h-[50px] w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-lg font-bold text-slate-900 tabular-nums"
                         />
                       </div>
