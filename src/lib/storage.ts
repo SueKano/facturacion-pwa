@@ -14,9 +14,16 @@ const LS_KEYS = {
   DOCUMENTOS: 'instalvert_documentos_v1',
   TRABAJOS: 'instalvert_trabajos_frecuentes_v1',
   PENDING_SYNC: 'instalvert_pending_sync_v1',
+  SYNCED_IDS_PREFIX: 'instalvert_synced_ids_v1_',
   LOCAL_AUTH: 'instalvert_local_auth_session_v1',
   SEEDED: 'instalvert_initial_seed_done_v1'
 };
+
+export interface SyncedIdsRecord {
+  clientes: string[];
+  documentos: string[];
+  trabajos: string[];
+}
 
 export interface PendingSyncQueue {
   perfilDirty: boolean;
@@ -179,7 +186,7 @@ function lsSet(key: string, value: unknown): void {
 /**
  * Migra registros antiguos que tenían `cp_ciudad` a `codigo_postal` + `ciudad`.
  */
-function migrateLegacyClientShape<
+export function migrateLegacyClientShape<
   T extends { codigo_postal?: string; ciudad?: string; cp_ciudad?: string }
 >(obj: T): T & { codigo_postal: string; ciudad: string } {
   if (typeof obj.codigo_postal === 'string' && typeof obj.ciudad === 'string') {
@@ -304,6 +311,25 @@ export function hasPendingSyncItems(queue: PendingSyncQueue): boolean {
     queue.upsertedTrabajos.length > 0 ||
     queue.deletedTrabajos.length > 0
   );
+}
+
+export function getSyncedIdsForUser(userId: string): SyncedIdsRecord {
+  return lsGet<SyncedIdsRecord>(`${LS_KEYS.SYNCED_IDS_PREFIX}${userId}`, {
+    clientes: [],
+    documentos: [],
+    trabajos: []
+  });
+}
+
+export function saveSyncedIdsForUser(
+  userId: string,
+  record: SyncedIdsRecord
+): void {
+  lsSet(`${LS_KEYS.SYNCED_IDS_PREFIX}${userId}`, record);
+}
+
+export function isDefaultSeededTrabajoId(id: string): boolean {
+  return id.startsWith('10000000-0000-4000-8000-00000000000');
 }
 
 export function getLocalAuthSession(): { email: string; name: string } | null {

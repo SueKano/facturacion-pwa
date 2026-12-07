@@ -1,5 +1,5 @@
 import React from 'react';
-import { ArrowLeft, CloudOff } from 'lucide-react';
+import { ArrowLeft, CloudOff, RefreshCw } from 'lucide-react';
 import { SyncStatus } from '../types';
 
 interface TopStatusHeaderProps {
@@ -18,6 +18,7 @@ export const TopStatusHeader: React.FC<TopStatusHeaderProps> = ({
   logoDataUrl
 }) => {
   const showOfflineBanner = !isOnline || syncStatus === 'offline';
+  const isSyncing = syncStatus === 'syncing';
 
   return (
     <header className="no-print sticky top-0 z-30 border-b border-slate-200 bg-white">
@@ -78,11 +79,23 @@ export const TopStatusHeader: React.FC<TopStatusHeaderProps> = ({
             role="status"
             className="flex shrink-0 items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50/70 px-2.5 py-1 text-xs font-semibold text-emerald-900 sm:gap-2 sm:px-3.5 sm:py-1.5 sm:text-sm"
           >
-            <span
-              className="h-2 w-2 shrink-0 rounded-full bg-emerald-600 sm:h-2.5 sm:w-2.5"
-              aria-hidden="true"
-            />
-            <span className="whitespace-nowrap">Todo guardado y al día</span>
+            {isSyncing ? (
+              <>
+                <RefreshCw
+                  className="h-3.5 w-3.5 shrink-0 animate-spin text-emerald-700"
+                  aria-hidden="true"
+                />
+                <span className="whitespace-nowrap">Sincronizando...</span>
+              </>
+            ) : (
+              <>
+                <span
+                  className="h-2 w-2 shrink-0 rounded-full bg-emerald-600 sm:h-2.5 sm:w-2.5"
+                  aria-hidden="true"
+                />
+                <span className="whitespace-nowrap">Todo guardado y al día</span>
+              </>
+            )}
           </div>
         )}
       </div>

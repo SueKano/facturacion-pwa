@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Cliente,
   ConfirmDeleteRequest,
@@ -14,6 +14,7 @@ import {
   getLocalAuthSession,
   getPendingSyncQueue,
   initOfflineStorage,
+  isDefaultSeededTrabajoId,
   saveClientesLocal,
   saveDocumentosLocal,
   savePendingSyncQueue,
@@ -22,7 +23,7 @@ import {
   setLocalAuthSession
 } from './lib/storage';
 import { isSupabaseConfigured, supabase } from './lib/supabase';
-import { syncWithSupabase } from './lib/sync';
+import { SyncDataState, syncWithSupabase } from './lib/sync';
 import {
   ensureCurrentYearProfile,
   formatDateES,
@@ -56,6 +57,27 @@ export const App: React.FC = () => {
   const [documentos, setDocumentos] = useState<Documento[]>([]);
   const [trabajosFrecuentes, setTrabajosFrecuentes] = useState<TrabajoFrecuente[]>([]);
 
+  // Referencia viva al último estado para sincronizar sin cierres obsoletos ni perder pulsaciones
+  const stateRef = useRef<SyncDataState>({
+    perfil: DEFAULT_PERFIL_EMPRESA,
+    clientes: [],
+    documentos: [],
+    trabajosFrecuentes: []
+  });
+  const localBootstrappedRef = useRef(false);
+  const syncInFlightRef = useRef(false);
+  const pendingFollowUpRef = useRef(false);
+  const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    stateRef.current = {
+      perfil,
+      clientes,
+      documentos,
+      trabajosFrecuentes
+    };
+  }, [perfil, clientes, documentos, trabajosFrecuentes]);
+
   // Navegación
   const [screen, setScreen] = useState<AppScreen>('home');
   const [activeDocId, setActiveDocId] = useState<string | null>(null);
@@ -64,7 +86,85 @@ export const App: React.FC = () => {
   // Modal de confirmación obligatoria antes de borrar (Documento, Cliente o Partida)
   const [deleteModal, setDeleteModal] = useState<ConfirmDeleteRequest | null>(null);
 
-  // 1. Inicializar almacenamiento local e inicio de sesión permanente
+  // Motor único de sincronización con control de concurrencia
+  const runCloudSync = useCallback(async (): Promise<boolean> => {
+    if (debounceTimerRef.current) {
+      clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
+    }
+
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setSyncStatus('offline');
+      return false;
+    }
+
+    if (!isSupabaseConfigured || !supabase) {
+      setSyncStatus('synced');
+      return true;
+    }
+
+    if (!localBootstrappedRef.current) {
+      return false;
+    }
+
+    if (syncInFlightRef.current) {
+      pendingFollowUpRef.current = true;
+      return true;
+    }
+
+    syncInFlightRef.current = true;
+    setSyncStatus('syncing');
+    let overallSuccess = false;
+
+    try {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        pendingFollowUpRef.current = false;
+        const result = await syncWithSupabase(() => stateRef.current);
+
+        if (result.success) {
+          overallSuccess = true;
+          stateRef.current = {
+            perfil: result.perfil,
+            clientes: result.clientes,
+            documentos: result.documentos,
+            trabajosFrecuentes: result.trabajosFrecuentes
+          };
+          setPerfil(result.perfil);
+          setClientes(result.clientes);
+          setDocumentos(result.documentos);
+          setTrabajosFrecuentes(result.trabajosFrecuentes);
+        }
+
+        if (!pendingFollowUpRef.current && !result.needsFollowUp) {
+          break;
+        }
+      }
+    } finally {
+      syncInFlightRef.current = false;
+      setSyncStatus(
+        typeof navigator === 'undefined' || navigator.onLine
+          ? 'synced'
+          : 'offline'
+      );
+    }
+
+    return overallSuccess;
+  }, []);
+
+  const scheduleDebouncedCloudSync = useCallback(
+    (delayMs = 1000) => {
+      if (debounceTimerRef.current) {
+        clearTimeout(debounceTimerRef.current);
+      }
+      debounceTimerRef.current = setTimeout(() => {
+        debounceTimerRef.current = null;
+        void runCloudSync();
+      }, delayMs);
+    },
+    [runCloudSync]
+  );
+
+  // 1. Inicializar almacenamiento local, sesión de Google y primera sincronización inmediata
   useEffect(() => {
     let mounted = true;
 
@@ -78,16 +178,22 @@ export const App: React.FC = () => {
       }
 
       if (!mounted) return;
+      stateRef.current = {
+        perfil: checkedPerfil,
+        clientes: localData.clientes,
+        documentos: localData.documentos,
+        trabajosFrecuentes: localData.trabajosFrecuentes
+      };
+      localBootstrappedRef.current = true;
+
       setPerfil(checkedPerfil);
       setClientes(localData.clientes);
       setDocumentos(localData.documentos);
       setTrabajosFrecuentes(localData.trabajosFrecuentes);
 
-      // Comprobar sesión persistente en Supabase o local
+      // Comprobar sesión persistente en Supabase (o respaldo offline si no hay cobertura)
       const cachedLocalUser = getLocalAuthSession();
-      if (cachedLocalUser) {
-        setUserEmail(cachedLocalUser.email);
-      }
+      let activeCloudSession = false;
 
       if (isSupabaseConfigured && supabase) {
         try {
@@ -95,104 +201,116 @@ export const App: React.FC = () => {
             data: { session }
           } = await supabase.auth.getSession();
           if (session?.user?.email && mounted) {
+            activeCloudSession = true;
             setUserEmail(session.user.email);
             setLocalAuthSession({
               email: session.user.email,
               name: session.user.user_metadata?.full_name || 'Usuario'
             });
+          } else if (mounted) {
+            if (!navigator.onLine && cachedLocalUser) {
+              setUserEmail(cachedLocalUser.email);
+            } else {
+              setLocalAuthSession(null);
+              setUserEmail(null);
+            }
           }
         } catch {
-          // Modo offline silencioso
+          if (cachedLocalUser && mounted) {
+            setUserEmail(cachedLocalUser.email);
+          }
         }
+      } else if (cachedLocalUser && mounted) {
+        setUserEmail(cachedLocalUser.email);
       }
 
       if (mounted) {
         setReady(true);
       }
+
+      if (mounted && activeCloudSession) {
+        await runCloudSync();
+      }
     }
 
-    bootstrap();
+    void bootstrap();
 
     if (isSupabaseConfigured && supabase) {
       const {
         data: { subscription }
-      } = supabase.auth.onAuthStateChange((_event, session) => {
+      } = supabase.auth.onAuthStateChange((event, session) => {
         if (session?.user?.email) {
           setUserEmail(session.user.email);
           setLocalAuthSession({
             email: session.user.email,
             name: session.user.user_metadata?.full_name || 'Usuario'
           });
+          if (
+            localBootstrappedRef.current &&
+            (event === 'SIGNED_IN' ||
+              event === 'TOKEN_REFRESHED' ||
+              event === 'INITIAL_SESSION')
+          ) {
+            void runCloudSync();
+          }
         }
       });
       return () => {
         mounted = false;
+        if (debounceTimerRef.current) {
+          clearTimeout(debounceTimerRef.current);
+        }
         subscription.unsubscribe();
       };
     }
 
     return () => {
       mounted = false;
+      if (debounceTimerRef.current) {
+        clearTimeout(debounceTimerRef.current);
+      }
     };
-  }, []);
+  }, [runCloudSync]);
 
-  // 2. Sincronización automática con Supabase al recuperar conexión
-  const triggerCloudSync = useCallback(
-    async (
-      currentPerfil: PerfilEmpresa,
-      currentClientes: Cliente[],
-      currentDocumentos: Documento[],
-      currentTrabajos: TrabajoFrecuente[]
-    ) => {
-      if (!navigator.onLine) {
-        setSyncStatus('offline');
-        return;
-      }
-
-      if (!isSupabaseConfigured || !supabase) {
-        setSyncStatus('synced');
-        return;
-      }
-
-      setSyncStatus('syncing');
-      const result = await syncWithSupabase({
-        perfil: currentPerfil,
-        clientes: currentClientes,
-        documentos: currentDocumentos,
-        trabajosFrecuentes: currentTrabajos
-      });
-
-      if (result.success) {
-        setPerfil(result.perfil);
-        setClientes(result.clientes);
-        setDocumentos(result.documentos);
-        setTrabajosFrecuentes(result.trabajosFrecuentes);
-      }
-      setSyncStatus(navigator.onLine ? 'synced' : 'offline');
-    },
-    []
-  );
-
+  // 2. Sincronización automática al recuperar conexión, volver a la pestaña o minimizar en el móvil
   useEffect(() => {
     const handleOnline = () => {
       setIsOnline(true);
       setSyncStatus('synced');
-      triggerCloudSync(perfil, clientes, documentos, trabajosFrecuentes);
+      void runCloudSync();
     };
     const handleOffline = () => {
       setIsOnline(false);
       setSyncStatus('offline');
     };
+    const handleWindowFocus = () => {
+      if (navigator.onLine) {
+        void runCloudSync();
+      }
+    };
+    const handleVisibilityChange = () => {
+      if (!navigator.onLine) return;
+      if (
+        document.visibilityState === 'visible' ||
+        debounceTimerRef.current !== null
+      ) {
+        void runCloudSync();
+      }
+    };
 
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
+    window.addEventListener('focus', handleWindowFocus);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
     return () => {
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
+      window.removeEventListener('focus', handleWindowFocus);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
-  }, [perfil, clientes, documentos, trabajosFrecuentes, triggerCloudSync]);
+  }, [runCloudSync]);
 
-  // 3. Inicio de sesión con Google (signInWithOAuth) con respaldo local persistente
+  // 3. Inicio de sesión con Google (signInWithOAuth) con respaldo local cuando no hay conexión
   const handleGoogleLogin = async () => {
     if (isSupabaseConfigured && supabase && navigator.onLine) {
       try {
@@ -201,24 +319,24 @@ export const App: React.FC = () => {
           options: {
             redirectTo: window.location.origin,
             queryParams: {
-              access_type: 'offline',
-              prompt: 'consent'
+              prompt: 'select_account'
             }
           }
         });
         if (!error) return;
       } catch {
-        // Si aún no está activado OAuth o no hay red, entra con la cuenta preconfigurada de Instalvert
+        // Si aún no está activado OAuth o no hay red, entra en modo local
       }
     }
 
-    // Sesión permanente local con la cuenta oficial de Instalvert
-    const defaultSession = {
-      email: perfil.email || 'modo-local@dispositivo',
-      name: perfil.nombre_empresa || 'Mi Empresa'
-    };
-    setLocalAuthSession(defaultSession);
-    setUserEmail(defaultSession.email);
+    if (!isSupabaseConfigured || !navigator.onLine) {
+      const defaultSession = {
+        email: perfil.email || 'modo-local@dispositivo',
+        name: perfil.nombre_empresa || 'Mi Empresa'
+      };
+      setLocalAuthSession(defaultSession);
+      setUserEmail(defaultSession.email);
+    }
   };
 
   const handleLogout = async () => {
@@ -236,6 +354,7 @@ export const App: React.FC = () => {
 
   // 4. Acciones de Perfil / Ajustes
   const handleSavePerfil = async (updatedPerfil: PerfilEmpresa) => {
+    stateRef.current = { ...stateRef.current, perfil: updatedPerfil };
     setPerfil(updatedPerfil);
     await savePerfilLocal(updatedPerfil);
 
@@ -243,7 +362,7 @@ export const App: React.FC = () => {
     syncQueue.perfilDirty = true;
     savePendingSyncQueue(syncQueue);
 
-    triggerCloudSync(updatedPerfil, clientes, documentos, trabajosFrecuentes);
+    await runCloudSync();
   };
 
   // Helper compartido para guardar documento + contador actualizado y abrirlo en Editar
@@ -253,6 +372,11 @@ export const App: React.FC = () => {
     upsertedDocIds: string[],
     openDocId: string
   ) => {
+    stateRef.current = {
+      ...stateRef.current,
+      perfil: nextPerfil,
+      documentos: nextDocs
+    };
     setPerfil(nextPerfil);
     setDocumentos(nextDocs);
 
@@ -274,12 +398,14 @@ export const App: React.FC = () => {
     setDocTab('editar');
     setScreen('documento');
 
-    triggerCloudSync(nextPerfil, clientes, nextDocs, trabajosFrecuentes);
+    void runCloudSync();
   };
 
   // 5. Creación de Nuevo Presupuesto y Nueva Factura con autonumeración inteligente
   const createNewDocument = async (tipo: 'presupuesto' | 'factura') => {
-    const { perfil: checkedPerfil } = ensureCurrentYearProfile(perfil);
+    const { perfil: checkedPerfil } = ensureCurrentYearProfile(
+      stateRef.current.perfil
+    );
     const numero =
       tipo === 'factura'
         ? formatInvoiceNumber(
@@ -341,13 +467,15 @@ export const App: React.FC = () => {
       updated_at: now
     };
 
-    const nextDocs = [nuevoDoc, ...documentos];
+    const nextDocs = [nuevoDoc, ...stateRef.current.documentos];
     await commitDocumentsAndProfile(nextDocs, nextPerfil, [nuevoDoc.id], nuevoDoc.id);
   };
 
   // 6. Conversión Presupuesto -> Factura con 1 toque
   const handleConvertPresupuestoToFactura = async (presupuesto: Documento) => {
-    const { perfil: checkedPerfil } = ensureCurrentYearProfile(perfil);
+    const { perfil: checkedPerfil } = ensureCurrentYearProfile(
+      stateRef.current.perfil
+    );
     const nextFacturaNumero = formatInvoiceNumber(
       checkedPerfil.proximo_num_factura,
       checkedPerfil.anio_facturacion
@@ -400,7 +528,9 @@ export const App: React.FC = () => {
 
     const nextDocs = [
       nuevaFactura,
-      ...documentos.map((doc) => (doc.id === presupuesto.id ? updatedPresupuesto : doc))
+      ...stateRef.current.documentos.map((doc) =>
+        doc.id === presupuesto.id ? updatedPresupuesto : doc
+      )
     ];
 
     await commitDocumentsAndProfile(
@@ -413,7 +543,9 @@ export const App: React.FC = () => {
 
   // 6b. Duplicar cualquier presupuesto o factura con el siguiente número disponible
   const handleDuplicateDocumento = async (doc: Documento) => {
-    const { perfil: checkedPerfil } = ensureCurrentYearProfile(perfil);
+    const { perfil: checkedPerfil } = ensureCurrentYearProfile(
+      stateRef.current.perfil
+    );
     const nextNumero =
       doc.tipo === 'factura'
         ? formatInvoiceNumber(
@@ -457,15 +589,16 @@ export const App: React.FC = () => {
       updated_at: now
     };
 
-    const nextDocs = [copiaDoc, ...documentos];
+    const nextDocs = [copiaDoc, ...stateRef.current.documentos];
     await commitDocumentsAndProfile(nextDocs, nextPerfil, [copiaDoc.id], copiaDoc.id);
   };
 
-  // 7. Actualizar documento en tiempo real
+  // 7. Actualizar documento en tiempo real con subida diferida automática a la nube
   const handleUpdateDocumento = async (updatedDoc: Documento) => {
-    const nextDocs = documentos.map((doc) =>
+    const nextDocs = stateRef.current.documentos.map((doc) =>
       doc.id === updatedDoc.id ? updatedDoc : doc
     );
+    stateRef.current = { ...stateRef.current, documentos: nextDocs };
     setDocumentos(nextDocs);
     await saveDocumentosLocal(nextDocs);
 
@@ -474,15 +607,19 @@ export const App: React.FC = () => {
       syncQueue.upsertedDocumentos.push(updatedDoc.id);
     }
     savePendingSyncQueue(syncQueue);
+
+    scheduleDebouncedCloudSync(1000);
   };
 
   // 8. Guardar / Actualizar Cliente
   const handleSaveCliente = async (cliente: Cliente) => {
-    const exists = clientes.some((item) => item.id === cliente.id);
+    const currentClientes = stateRef.current.clientes;
+    const exists = currentClientes.some((item) => item.id === cliente.id);
     const nextClientes = exists
-      ? clientes.map((item) => (item.id === cliente.id ? cliente : item))
-      : [cliente, ...clientes];
+      ? currentClientes.map((item) => (item.id === cliente.id ? cliente : item))
+      : [cliente, ...currentClientes];
 
+    stateRef.current = { ...stateRef.current, clientes: nextClientes };
     setClientes(nextClientes);
     await saveClientesLocal(nextClientes);
 
@@ -492,7 +629,7 @@ export const App: React.FC = () => {
     }
     savePendingSyncQueue(syncQueue);
 
-    triggerCloudSync(perfil, nextClientes, documentos, trabajosFrecuentes);
+    void runCloudSync();
   };
 
   // 9. Guardar / Actualizar Trabajo Frecuente
@@ -500,7 +637,8 @@ export const App: React.FC = () => {
     const cleanTitle = partida.titulo.trim().toUpperCase();
     if (cleanTitle.length < 4) return;
 
-    const existing = trabajosFrecuentes.find(
+    const currentTrabajos = stateRef.current.trabajosFrecuentes;
+    const existing = currentTrabajos.find(
       (trabajo) => trabajo.titulo.trim().toUpperCase() === cleanTitle
     );
 
@@ -509,9 +647,12 @@ export const App: React.FC = () => {
     let changedId: string;
 
     if (existing) {
-      changedId = existing.id;
+      changedId = isDefaultSeededTrabajoId(existing.id)
+        ? generateUUID()
+        : existing.id;
       const updatedItem: TrabajoFrecuente = {
         ...existing,
+        id: changedId,
         descripcion: partida.descripcion.trim() || existing.descripcion,
         precio_orientativo:
           partida.precio_unitario > 0
@@ -520,7 +661,7 @@ export const App: React.FC = () => {
         usos: existing.usos + 1,
         updated_at: now
       };
-      nextTrabajos = trabajosFrecuentes.map((trabajo) =>
+      nextTrabajos = currentTrabajos.map((trabajo) =>
         trabajo.id === existing.id ? updatedItem : trabajo
       );
     } else {
@@ -533,9 +674,13 @@ export const App: React.FC = () => {
         updated_at: now
       };
       changedId = nuevoTrabajo.id;
-      nextTrabajos = [nuevoTrabajo, ...trabajosFrecuentes];
+      nextTrabajos = [nuevoTrabajo, ...currentTrabajos];
     }
 
+    stateRef.current = {
+      ...stateRef.current,
+      trabajosFrecuentes: nextTrabajos
+    };
     setTrabajosFrecuentes(nextTrabajos);
     await saveTrabajosLocal(nextTrabajos);
 
@@ -544,30 +689,43 @@ export const App: React.FC = () => {
       syncQueue.upsertedTrabajos.push(changedId);
     }
     savePendingSyncQueue(syncQueue);
+
+    void runCloudSync();
   };
 
   const handleSaveManualTrabajoFrecuente = async (trabajo: TrabajoFrecuente) => {
-    const next = [trabajo, ...trabajosFrecuentes];
+    const next = [trabajo, ...stateRef.current.trabajosFrecuentes];
+    stateRef.current = { ...stateRef.current, trabajosFrecuentes: next };
     setTrabajosFrecuentes(next);
     await saveTrabajosLocal(next);
 
     const syncQueue = getPendingSyncQueue();
-    syncQueue.upsertedTrabajos.push(trabajo.id);
+    if (!syncQueue.upsertedTrabajos.includes(trabajo.id)) {
+      syncQueue.upsertedTrabajos.push(trabajo.id);
+    }
     savePendingSyncQueue(syncQueue);
 
-    triggerCloudSync(perfil, clientes, documentos, next);
+    void runCloudSync();
   };
 
   const handleDeleteTrabajoFrecuente = async (id: string) => {
-    const next = trabajosFrecuentes.filter((trabajo) => trabajo.id !== id);
+    const next = stateRef.current.trabajosFrecuentes.filter(
+      (trabajo) => trabajo.id !== id
+    );
+    stateRef.current = { ...stateRef.current, trabajosFrecuentes: next };
     setTrabajosFrecuentes(next);
     await saveTrabajosLocal(next);
 
     const syncQueue = getPendingSyncQueue();
-    syncQueue.deletedTrabajos.push(id);
+    if (!isDefaultSeededTrabajoId(id) && !syncQueue.deletedTrabajos.includes(id)) {
+      syncQueue.deletedTrabajos.push(id);
+    }
+    syncQueue.upsertedTrabajos = syncQueue.upsertedTrabajos.filter(
+      (itemId) => itemId !== id
+    );
     savePendingSyncQueue(syncQueue);
 
-    triggerCloudSync(perfil, clientes, documentos, next);
+    void runCloudSync();
   };
 
   const requestDeleteTrabajoFrecuente = (trabajo: TrabajoFrecuente) => {
@@ -590,12 +748,17 @@ export const App: React.FC = () => {
         doc.cliente_snapshot.nombre || 'Sin cliente'
       }`,
       onConfirm: async () => {
-        const nextDocs = documentos.filter((item) => item.id !== doc.id);
+        const nextDocs = stateRef.current.documentos.filter(
+          (item) => item.id !== doc.id
+        );
+        stateRef.current = { ...stateRef.current, documentos: nextDocs };
         setDocumentos(nextDocs);
         await saveDocumentosLocal(nextDocs);
 
         const syncQueue = getPendingSyncQueue();
-        syncQueue.deletedDocumentos.push(doc.id);
+        if (!syncQueue.deletedDocumentos.includes(doc.id)) {
+          syncQueue.deletedDocumentos.push(doc.id);
+        }
         syncQueue.upsertedDocumentos = syncQueue.upsertedDocumentos.filter(
           (itemId) => itemId !== doc.id
         );
@@ -606,7 +769,7 @@ export const App: React.FC = () => {
           setActiveDocId(nextDocs.length > 0 ? nextDocs[0].id : null);
           setScreen('home');
         }
-        triggerCloudSync(perfil, clientes, nextDocs, trabajosFrecuentes);
+        void runCloudSync();
       }
     });
   };
@@ -616,19 +779,24 @@ export const App: React.FC = () => {
       targetType: 'cliente',
       subtitle: `${cliente.nombre}${cliente.cif ? ' (' + cliente.cif + ')' : ''}`,
       onConfirm: async () => {
-        const nextClientes = clientes.filter((item) => item.id !== cliente.id);
+        const nextClientes = stateRef.current.clientes.filter(
+          (item) => item.id !== cliente.id
+        );
+        stateRef.current = { ...stateRef.current, clientes: nextClientes };
         setClientes(nextClientes);
         await saveClientesLocal(nextClientes);
 
         const syncQueue = getPendingSyncQueue();
-        syncQueue.deletedClientes.push(cliente.id);
+        if (!syncQueue.deletedClientes.includes(cliente.id)) {
+          syncQueue.deletedClientes.push(cliente.id);
+        }
         syncQueue.upsertedClientes = syncQueue.upsertedClientes.filter(
           (itemId) => itemId !== cliente.id
         );
         savePendingSyncQueue(syncQueue);
 
         setDeleteModal(null);
-        triggerCloudSync(perfil, nextClientes, documentos, trabajosFrecuentes);
+        void runCloudSync();
       }
     });
   };
@@ -681,7 +849,12 @@ export const App: React.FC = () => {
         syncStatus={syncStatus}
         isOnline={isOnline}
         showHomeButton={screen !== 'home'}
-        onGoHome={() => setScreen('home')}
+        onGoHome={() => {
+          if (debounceTimerRef.current) {
+            void runCloudSync();
+          }
+          setScreen('home');
+        }}
         logoDataUrl={perfil.logo_data_url}
       />
 
@@ -717,7 +890,12 @@ export const App: React.FC = () => {
           clientes={clientes}
           trabajosFrecuentes={trabajosFrecuentes}
           activeTab={docTab}
-          onTabChange={setDocTab}
+          onTabChange={(nextTab) => {
+            if (debounceTimerRef.current) {
+              void runCloudSync();
+            }
+            setDocTab(nextTab);
+          }}
           onUpdateDocumento={handleUpdateDocumento}
           onSelectOtherDocumento={(doc, tab = 'editar') => {
             setActiveDocId(doc.id);

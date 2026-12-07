@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Download, Lock, Unlock } from 'lucide-react';
 import { PerfilEmpresa } from '../types';
 import { formatInvoiceNumber, formatQuoteNumber } from '../utils/formatters';
@@ -23,7 +23,23 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   const [formData, setFormData] = useState<PerfilEmpresa>({ ...perfil });
   const [savedBanner, setSavedBanner] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const lastPerfilUpdatedAtRef = useRef<string>(perfil.updated_at);
   const { canInstallPrompt, isInstalled, triggerInstall } = usePwaInstall();
+
+  useEffect(() => {
+    const formWasEmpty =
+      !formData.nombre_empresa.trim() && !formData.cif.trim();
+    const incomingHasData =
+      Boolean(perfil.nombre_empresa.trim()) || Boolean(perfil.cif.trim());
+    const updatedExternally =
+      perfil.updated_at !== lastPerfilUpdatedAtRef.current;
+
+    if (updatedExternally && (!isUnlocked || (formWasEmpty && incomingHasData))) {
+      setFormData({ ...perfil });
+      setIsUnlocked(!perfil.nombre_empresa.trim() || !perfil.cif.trim());
+    }
+    lastPerfilUpdatedAtRef.current = perfil.updated_at;
+  }, [perfil, isUnlocked, formData.nombre_empresa, formData.cif]);
 
   const handleUnlock = () => {
     setFormData({ ...perfil });
