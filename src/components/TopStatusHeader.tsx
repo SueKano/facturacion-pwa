@@ -1,5 +1,5 @@
 import React from 'react';
-import { ArrowLeft, CloudOff, RefreshCw } from 'lucide-react';
+import { ArrowLeft, CloudOff, RefreshCw, TriangleAlert } from 'lucide-react';
 import { SyncStatus } from '../types';
 
 interface TopStatusHeaderProps {
@@ -19,6 +19,7 @@ export const TopStatusHeader: React.FC<TopStatusHeaderProps> = ({
 }) => {
   const showOfflineBanner = !isOnline || syncStatus === 'offline';
   const isSyncing = syncStatus === 'syncing';
+  const hasSyncError = syncStatus === 'error';
 
   return (
     <header className="no-print sticky top-0 z-30 border-b border-slate-200 bg-white">
@@ -73,8 +74,24 @@ export const TopStatusHeader: React.FC<TopStatusHeaderProps> = ({
           </button>
         </div>
 
+        {/* Aviso cuando la nube rechazó cambios: siguen guardados en el móvil y se reintentará */}
+        {!showOfflineBanner && hasSyncError && (
+          <div
+            role="status"
+            className="flex shrink-0 items-center gap-1.5 rounded-full border border-red-200 bg-red-50 px-2.5 py-1 text-xs font-semibold text-red-900 sm:gap-2 sm:px-3.5 sm:py-1.5 sm:text-sm"
+          >
+            <TriangleAlert
+              className="h-3.5 w-3.5 shrink-0 text-red-700 sm:h-4 sm:w-4"
+              aria-hidden="true"
+            />
+            <span className="whitespace-nowrap">
+              Sin subir a la nube, se reintentará
+            </span>
+          </div>
+        )}
+
         {/* Indicador de estado discreto y humano */}
-        {!showOfflineBanner && (
+        {!showOfflineBanner && !hasSyncError && (
           <div
             role="status"
             className="flex shrink-0 items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50/70 px-2.5 py-1 text-xs font-semibold text-emerald-900 sm:gap-2 sm:px-3.5 sm:py-1.5 sm:text-sm"

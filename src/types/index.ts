@@ -2,7 +2,7 @@ export type TipoDocumento = 'presupuesto' | 'factura';
 
 export type IvaPorcentaje = 10 | 21 | 0;
 
-export type SyncStatus = 'synced' | 'offline' | 'syncing';
+export type SyncStatus = 'synced' | 'offline' | 'syncing' | 'error';
 
 export interface PerfilEmpresa {
   id: string;

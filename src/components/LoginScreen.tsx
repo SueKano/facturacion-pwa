@@ -3,11 +3,13 @@ import React, { useState } from 'react';
 interface LoginScreenProps {
   onGoogleLogin: () => Promise<void>;
   logoDataUrl: string | null;
+  notice?: string | null;
 }
 
 export const LoginScreen: React.FC<LoginScreenProps> = ({
   onGoogleLogin,
-  logoDataUrl
+  logoDataUrl,
+  notice
 }) => {
   const [loading, setLoading] = useState(false);
 
@@ -36,6 +38,15 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             Reformas, comunidades y servicios
           </p>
         </div>
+
+        {notice && (
+          <p
+            role="alert"
+            className="mt-6 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-center text-base font-semibold text-amber-900"
+          >
+            {notice}
+          </p>
+        )}
 
         <div className="mt-8">
           <button

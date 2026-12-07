@@ -8,21 +8,24 @@ import {
 const DB_NAME = 'instalvert_offline_db';
 const DB_VERSION = 1;
 
-const LS_KEYS = {
-  PERFIL: 'instalvert_perfil_v1',
-  CLIENTES: 'instalvert_clientes_v1',
-  DOCUMENTOS: 'instalvert_documentos_v1',
-  TRABAJOS: 'instalvert_trabajos_frecuentes_v1',
-  PENDING_SYNC: 'instalvert_pending_sync_v1',
-  SYNCED_IDS_PREFIX: 'instalvert_synced_ids_v1_',
-  LOCAL_AUTH: 'instalvert_local_auth_session_v1',
-  SEEDED: 'instalvert_initial_seed_done_v1'
+const BASE_KEYS = {
+  PERFIL: 'instalvert_perfil_v2',
+  CLIENTES: 'instalvert_clientes_v2',
+  DOCUMENTOS: 'instalvert_documentos_v2',
+  TRABAJOS: 'instalvert_trabajos_frecuentes_v2',
+  PENDING_SYNC: 'instalvert_pending_sync_v2',
+  SYNCED_IDS: 'instalvert_synced_ids_v2',
+  SEEDED: 'instalvert_initial_seed_done_v2'
 };
 
-export interface SyncedIdsRecord {
-  clientes: string[];
-  documentos: string[];
-  trabajos: string[];
+const LEGACY_V1_DOCS_KEY = 'instalvert_documentos_v1';
+const LOCAL_AUTH_KEY = 'instalvert_local_auth_session_v2';
+const LEGACY_LOCAL_AUTH_KEY = 'instalvert_local_auth_session_v1';
+
+export interface LocalAuthSession {
+  userId: string;
+  email: string;
+  name: string;
 }
 
 export interface PendingSyncQueue {
@@ -33,6 +36,17 @@ export interface PendingSyncQueue {
   deletedDocumentos: string[];
   upsertedTrabajos: string[];
   deletedTrabajos: string[];
+}
+
+export interface SyncedIdsRecord {
+  clientes: string[];
+  documentos: string[];
+  trabajos: string[];
+}
+
+function scopedKey(baseKey: string, userScope: string): string {
+  const safeScope = userScope.trim() || 'local_default';
+  return `${baseKey}_u_${safeScope}`;
 }
 
 const currentYear = new Date().getFullYear();
@@ -150,14 +164,14 @@ async function idbSet(key: string, value: unknown): Promise<void> {
   });
 }
 
-async function idbGet<T>(key: string): Promise<T | null> {
+async function idbGet<ValueType>(key: string): Promise<ValueType | null> {
   const db = await openIndexedDB();
   if (!db) return null;
   return new Promise((resolve) => {
     try {
       const tx = db.transaction('kv', 'readonly');
       const req = tx.objectStore('kv').get(key);
-      req.onsuccess = () => resolve((req.result as T) ?? null);
+      req.onsuccess = () => resolve((req.result as ValueType) ?? null);
       req.onerror = () => resolve(null);
     } catch {
       resolve(null);
@@ -165,11 +179,11 @@ async function idbGet<T>(key: string): Promise<T | null> {
   });
 }
 
-function lsGet<T>(key: string, fallback: T): T {
+function lsGet<ValueType>(key: string, fallback: ValueType): ValueType {
   try {
     const raw = localStorage.getItem(key);
     if (!raw) return fallback;
-    return JSON.parse(raw) as T;
+    return JSON.parse(raw) as ValueType;
   } catch {
     return fallback;
   }
@@ -179,7 +193,7 @@ function lsSet(key: string, value: unknown): void {
   try {
     localStorage.setItem(key, JSON.stringify(value));
   } catch {
-    // Si localStorage está lleno (por ejemplo una imagen grande), IndexedDB sigue guardando todo
+    // Si localStorage está lleno, IndexedDB sigue guardando todo
   }
 }
 
@@ -187,15 +201,24 @@ function lsSet(key: string, value: unknown): void {
  * Migra registros antiguos que tenían `cp_ciudad` a `codigo_postal` + `ciudad`.
  */
 export function migrateLegacyClientShape<
-  T extends { codigo_postal?: string; ciudad?: string; cp_ciudad?: string }
->(obj: T): T & { codigo_postal: string; ciudad: string } {
-  if (typeof obj.codigo_postal === 'string' && typeof obj.ciudad === 'string') {
-    return obj as T & { codigo_postal: string; ciudad: string };
+  RecordType extends {
+    codigo_postal?: string;
+    ciudad?: string;
+    cp_ciudad?: string;
+  }
+>(obj: RecordType): RecordType & { codigo_postal: string; ciudad: string } {
+  if (
+    typeof obj.codigo_postal === 'string' &&
+    typeof obj.ciudad === 'string'
+  ) {
+    return obj as RecordType & { codigo_postal: string; ciudad: string };
   }
   const raw = (obj.cp_ciudad || '').trim();
   const cpMatch = raw.match(/^(\d{4,5})\s*(.*)$/);
   const codigo_postal = obj.codigo_postal ?? (cpMatch ? cpMatch[1] : '');
-  const ciudad = obj.ciudad ?? (cpMatch ? cpMatch[2].trim() || 'Madrid' : raw || 'Madrid');
+  const ciudad =
+    obj.ciudad ??
+    (cpMatch ? cpMatch[2].trim() || 'Madrid' : raw || 'Madrid');
   return {
     ...obj,
     codigo_postal,
@@ -204,51 +227,63 @@ export function migrateLegacyClientShape<
 }
 
 /**
- * Inicializa los datos por defecto en el primer arranque si no hay datos previos.
+ * Inicializa o carga el almacenamiento aislado exclusivamente para la cuenta indicada (`userScope`).
+ * Así dos cuentas de Google distintas en el mismo móvil u ordenador jamás mezclan datos.
  */
-export async function initOfflineStorage(): Promise<{
+export async function initOfflineStorage(userScope: string): Promise<{
   perfil: PerfilEmpresa;
   clientes: Cliente[];
   documentos: Documento[];
   trabajosFrecuentes: TrabajoFrecuente[];
 }> {
-  const alreadySeeded = localStorage.getItem(LS_KEYS.SEEDED);
+  const perfilKey = scopedKey(BASE_KEYS.PERFIL, userScope);
+  const clientesKey = scopedKey(BASE_KEYS.CLIENTES, userScope);
+  const documentosKey = scopedKey(BASE_KEYS.DOCUMENTOS, userScope);
+  const trabajosKey = scopedKey(BASE_KEYS.TRABAJOS, userScope);
+  const seededKey = scopedKey(BASE_KEYS.SEEDED, userScope);
+
+  const alreadySeeded = localStorage.getItem(seededKey);
 
   let perfil =
-    (await idbGet<PerfilEmpresa>(LS_KEYS.PERFIL)) ||
-    lsGet<PerfilEmpresa | null>(LS_KEYS.PERFIL, null);
+    (await idbGet<PerfilEmpresa>(perfilKey)) ||
+    lsGet<PerfilEmpresa | null>(perfilKey, null);
 
   let clientes =
-    (await idbGet<Cliente[]>(LS_KEYS.CLIENTES)) ||
-    lsGet<Cliente[] | null>(LS_KEYS.CLIENTES, null);
+    (await idbGet<Cliente[]>(clientesKey)) ||
+    lsGet<Cliente[] | null>(clientesKey, null);
 
   let documentos =
-    (await idbGet<Documento[]>(LS_KEYS.DOCUMENTOS)) ||
-    lsGet<Documento[] | null>(LS_KEYS.DOCUMENTOS, null);
+    (await idbGet<Documento[]>(documentosKey)) ||
+    lsGet<Documento[] | null>(documentosKey, null);
 
   let trabajosFrecuentes =
-    (await idbGet<TrabajoFrecuente[]>(LS_KEYS.TRABAJOS)) ||
-    lsGet<TrabajoFrecuente[] | null>(LS_KEYS.TRABAJOS, null);
+    (await idbGet<TrabajoFrecuente[]>(trabajosKey)) ||
+    lsGet<TrabajoFrecuente[] | null>(trabajosKey, null);
 
   if (!perfil) {
-    perfil = DEFAULT_PERFIL_EMPRESA;
-    await savePerfilLocal(perfil);
+    perfil = {
+      ...DEFAULT_PERFIL_EMPRESA,
+      updated_at: new Date().toISOString()
+    };
+    await savePerfilLocal(userScope, perfil);
   }
 
   if (!alreadySeeded) {
     if (!clientes || clientes.length === 0) {
-      clientes = INITIAL_CLIENTES;
-      await saveClientesLocal(clientes);
+      clientes = [...INITIAL_CLIENTES];
+      await saveClientesLocal(userScope, clientes);
     }
     if (!documentos || documentos.length === 0) {
-      documentos = INITIAL_DOCUMENTOS;
-      await saveDocumentosLocal(documentos);
+      documentos = [...INITIAL_DOCUMENTOS];
+      await saveDocumentosLocal(userScope, documentos);
     }
     if (!trabajosFrecuentes || trabajosFrecuentes.length === 0) {
-      trabajosFrecuentes = INITIAL_TRABAJOS_FRECUENTES;
-      await saveTrabajosLocal(trabajosFrecuentes);
+      trabajosFrecuentes = INITIAL_TRABAJOS_FRECUENTES.map((trabajo) => ({
+        ...trabajo
+      }));
+      await saveTrabajosLocal(userScope, trabajosFrecuentes);
     }
-    localStorage.setItem(LS_KEYS.SEEDED, 'true');
+    localStorage.setItem(seededKey, 'true');
   }
 
   const migratedClientes = (clientes || []).map(migrateLegacyClientShape);
@@ -258,35 +293,76 @@ export async function initOfflineStorage(): Promise<{
   }));
 
   return {
-    perfil: perfil || DEFAULT_PERFIL_EMPRESA,
+    perfil: perfil || { ...DEFAULT_PERFIL_EMPRESA },
     clientes: migratedClientes,
     documentos: migratedDocumentos,
-    trabajosFrecuentes: trabajosFrecuentes || INITIAL_TRABAJOS_FRECUENTES
+    trabajosFrecuentes:
+      trabajosFrecuentes ||
+      INITIAL_TRABAJOS_FRECUENTES.map((trabajo) => ({ ...trabajo }))
   };
 }
 
-export async function savePerfilLocal(perfil: PerfilEmpresa): Promise<void> {
-  lsSet(LS_KEYS.PERFIL, perfil);
-  await idbSet(LS_KEYS.PERFIL, perfil);
+/**
+ * Lee posibles documentos guardados en la caché antigua v1 (sin usuario) únicamente
+ * para rescatar ediciones pendientes de facturas cuyo ID ya pertenezca a ese mismo usuario en Supabase.
+ */
+export async function getLegacyUnscopedDocumentos(): Promise<Documento[]> {
+  const fromIdb = await idbGet<Documento[]>(LEGACY_V1_DOCS_KEY);
+  const rawList = fromIdb || lsGet<Documento[]>(LEGACY_V1_DOCS_KEY, []);
+  if (!Array.isArray(rawList)) return [];
+  return rawList.map((doc) => ({
+    ...doc,
+    cliente_snapshot: migrateLegacyClientShape(
+      doc.cliente_snapshot || {
+        nombre: '',
+        cif: '',
+        direccion: '',
+        codigo_postal: '',
+        ciudad: 'Madrid',
+        telefono: ''
+      }
+    )
+  }));
 }
 
-export async function saveClientesLocal(clientes: Cliente[]): Promise<void> {
-  lsSet(LS_KEYS.CLIENTES, clientes);
-  await idbSet(LS_KEYS.CLIENTES, clientes);
+export async function savePerfilLocal(
+  userScope: string,
+  perfil: PerfilEmpresa
+): Promise<void> {
+  const key = scopedKey(BASE_KEYS.PERFIL, userScope);
+  lsSet(key, perfil);
+  await idbSet(key, perfil);
 }
 
-export async function saveDocumentosLocal(documentos: Documento[]): Promise<void> {
-  lsSet(LS_KEYS.DOCUMENTOS, documentos);
-  await idbSet(LS_KEYS.DOCUMENTOS, documentos);
+export async function saveClientesLocal(
+  userScope: string,
+  clientes: Cliente[]
+): Promise<void> {
+  const key = scopedKey(BASE_KEYS.CLIENTES, userScope);
+  lsSet(key, clientes);
+  await idbSet(key, clientes);
 }
 
-export async function saveTrabajosLocal(trabajos: TrabajoFrecuente[]): Promise<void> {
-  lsSet(LS_KEYS.TRABAJOS, trabajos);
-  await idbSet(LS_KEYS.TRABAJOS, trabajos);
+export async function saveDocumentosLocal(
+  userScope: string,
+  documentos: Documento[]
+): Promise<void> {
+  const key = scopedKey(BASE_KEYS.DOCUMENTOS, userScope);
+  lsSet(key, documentos);
+  await idbSet(key, documentos);
 }
 
-export function getPendingSyncQueue(): PendingSyncQueue {
-  return lsGet<PendingSyncQueue>(LS_KEYS.PENDING_SYNC, {
+export async function saveTrabajosLocal(
+  userScope: string,
+  trabajos: TrabajoFrecuente[]
+): Promise<void> {
+  const key = scopedKey(BASE_KEYS.TRABAJOS, userScope);
+  lsSet(key, trabajos);
+  await idbSet(key, trabajos);
+}
+
+export function getPendingSyncQueue(userScope: string): PendingSyncQueue {
+  return lsGet<PendingSyncQueue>(scopedKey(BASE_KEYS.PENDING_SYNC, userScope), {
     perfilDirty: false,
     upsertedClientes: [],
     deletedClientes: [],
@@ -297,8 +373,11 @@ export function getPendingSyncQueue(): PendingSyncQueue {
   });
 }
 
-export function savePendingSyncQueue(queue: PendingSyncQueue): void {
-  lsSet(LS_KEYS.PENDING_SYNC, queue);
+export function savePendingSyncQueue(
+  userScope: string,
+  queue: PendingSyncQueue
+): void {
+  lsSet(scopedKey(BASE_KEYS.PENDING_SYNC, userScope), queue);
 }
 
 export function hasPendingSyncItems(queue: PendingSyncQueue): boolean {
@@ -313,8 +392,8 @@ export function hasPendingSyncItems(queue: PendingSyncQueue): boolean {
   );
 }
 
-export function getSyncedIdsForUser(userId: string): SyncedIdsRecord {
-  return lsGet<SyncedIdsRecord>(`${LS_KEYS.SYNCED_IDS_PREFIX}${userId}`, {
+export function getSyncedIdsForUser(userScope: string): SyncedIdsRecord {
+  return lsGet<SyncedIdsRecord>(scopedKey(BASE_KEYS.SYNCED_IDS, userScope), {
     clientes: [],
     documentos: [],
     trabajos: []
@@ -322,35 +401,55 @@ export function getSyncedIdsForUser(userId: string): SyncedIdsRecord {
 }
 
 export function saveSyncedIdsForUser(
-  userId: string,
+  userScope: string,
   record: SyncedIdsRecord
 ): void {
-  lsSet(`${LS_KEYS.SYNCED_IDS_PREFIX}${userId}`, record);
+  lsSet(scopedKey(BASE_KEYS.SYNCED_IDS, userScope), record);
 }
 
 export function isDefaultSeededTrabajoId(id: string): boolean {
   return id.startsWith('10000000-0000-4000-8000-00000000000');
 }
 
-export function getLocalAuthSession(): { email: string; name: string } | null {
-  return lsGet<{ email: string; name: string } | null>(LS_KEYS.LOCAL_AUTH, null);
+export function getLocalAuthSession(): LocalAuthSession | null {
+  const session = lsGet<LocalAuthSession | null>(LOCAL_AUTH_KEY, null);
+  if (session && session.userId && session.email) {
+    return session;
+  }
+  return null;
 }
 
-export function setLocalAuthSession(session: { email: string; name: string } | null): void {
+export function setLocalAuthSession(session: LocalAuthSession | null): void {
+  try {
+    localStorage.removeItem(LEGACY_LOCAL_AUTH_KEY);
+  } catch {
+    // Ignorar
+  }
   if (session) {
-    lsSet(LS_KEYS.LOCAL_AUTH, session);
+    lsSet(LOCAL_AUTH_KEY, session);
   } else {
-    localStorage.removeItem(LS_KEYS.LOCAL_AUTH);
+    try {
+      localStorage.removeItem(LOCAL_AUTH_KEY);
+    } catch {
+      // Ignorar
+    }
   }
 }
 
 export function generateUUID(): string {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+  if (
+    typeof crypto !== 'undefined' &&
+    typeof crypto.randomUUID === 'function'
+  ) {
     return crypto.randomUUID();
   }
-  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (placeholder) => {
-    const randomNibble = (Math.random() * 16) | 0;
-    const uuidByte = placeholder === 'x' ? randomNibble : (randomNibble & 0x3) | 0x8;
-    return uuidByte.toString(16);
-  });
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(
+    /[xy]/g,
+    (placeholder) => {
+      const randomNibble = (Math.random() * 16) | 0;
+      const uuidByte =
+        placeholder === 'x' ? randomNibble : (randomNibble & 0x3) | 0x8;
+      return uuidByte.toString(16);
+    }
+  );
 }

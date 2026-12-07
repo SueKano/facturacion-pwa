@@ -1,5 +1,6 @@
 import { supabase, isSupabaseConfigured } from './supabase';
 import {
+  getLegacyUnscopedDocumentos,
   getPendingSyncQueue,
   getSyncedIdsForUser,
   isDefaultSeededTrabajoId,
@@ -29,8 +30,10 @@ export interface SyncDataState {
 
 export interface SyncResult extends SyncDataState {
   success: boolean;
-  hasSession: boolean;
+  userId: string | null;
   needsFollowUp?: boolean;
+  /** true si Supabase rechazó algún borrado o subida: hay cambios que siguen sin estar en la nube */
+  hasWriteErrors?: boolean;
 }
 
 function hasCompanyFiscalData(perfil: PerfilEmpresa): boolean {
@@ -160,21 +163,25 @@ function normalizeRemoteTrabajo(remoteRaw: TrabajoFrecuente): TrabajoFrecuente {
 }
 
 /**
- * Sincroniza bidireccionalmente los datos locales (IndexedDB/localStorage)
+ * Sincroniza bidireccionalmente los datos locales aislados de `expectedUserId`
  * con Supabase PostgreSQL cuando hay conexión y sesión de Google activa.
- * - Sube cambios realizados offline o antes de iniciar sesión sin perder ningún documento.
- * - Descarga datos creados en otros dispositivos (móvil <-> ordenador).
- * - Protege los datos fiscales frente a sobreescrituras accidentales desde un navegador vacío.
+ * Garantiza aislamiento total entre cuentas distintas en el mismo dispositivo.
  */
 export async function syncWithSupabase(
+  expectedUserId: string,
   getLatestState: () => SyncDataState
 ): Promise<SyncResult> {
   const initialSnapshot = getLatestState();
 
-  if (!isSupabaseConfigured || !supabase || !navigator.onLine) {
+  if (
+    !expectedUserId ||
+    !isSupabaseConfigured ||
+    !supabase ||
+    !navigator.onLine
+  ) {
     return {
       success: false,
-      hasSession: false,
+      userId: null,
       ...initialSnapshot
     };
   }
@@ -184,19 +191,20 @@ export async function syncWithSupabase(
       data: { session }
     } = await supabase.auth.getSession();
 
-    if (!session?.user) {
+    if (!session?.user || session.user.id !== expectedUserId) {
       return {
         success: false,
-        hasSession: false,
+        userId: session?.user?.id ?? null,
         ...getLatestState()
       };
     }
 
     const userId = session.user.id;
     let needsFollowUp = false;
+    let hasWriteErrors = false;
 
-    // 1. Procesar borrados pendientes en Supabase primero
-    const queueAtStart = getPendingSyncQueue();
+    // 1. Procesar borrados pendientes de esta cuenta en Supabase primero
+    const queueAtStart = getPendingSyncQueue(userId);
     const syncedIds = getSyncedIdsForUser(userId);
 
     if (queueAtStart.deletedClientes.length > 0) {
@@ -206,12 +214,13 @@ export async function syncWithSupabase(
         .delete()
         .in('id', idsToDelete)
         .eq('user_id', userId);
+      if (error) hasWriteErrors = true;
       if (!error) {
-        const liveQueue = getPendingSyncQueue();
+        const liveQueue = getPendingSyncQueue(userId);
         liveQueue.deletedClientes = liveQueue.deletedClientes.filter(
           (itemId) => !idsToDelete.includes(itemId)
         );
-        savePendingSyncQueue(liveQueue);
+        savePendingSyncQueue(userId, liveQueue);
         syncedIds.clientes = syncedIds.clientes.filter(
           (itemId) => !idsToDelete.includes(itemId)
         );
@@ -225,12 +234,13 @@ export async function syncWithSupabase(
         .delete()
         .in('id', idsToDelete)
         .eq('user_id', userId);
+      if (error) hasWriteErrors = true;
       if (!error) {
-        const liveQueue = getPendingSyncQueue();
+        const liveQueue = getPendingSyncQueue(userId);
         liveQueue.deletedDocumentos = liveQueue.deletedDocumentos.filter(
           (itemId) => !idsToDelete.includes(itemId)
         );
-        savePendingSyncQueue(liveQueue);
+        savePendingSyncQueue(userId, liveQueue);
         syncedIds.documentos = syncedIds.documentos.filter(
           (itemId) => !idsToDelete.includes(itemId)
         );
@@ -244,19 +254,20 @@ export async function syncWithSupabase(
         .delete()
         .in('id', idsToDelete)
         .eq('user_id', userId);
+      if (error) hasWriteErrors = true;
       if (!error) {
-        const liveQueue = getPendingSyncQueue();
+        const liveQueue = getPendingSyncQueue(userId);
         liveQueue.deletedTrabajos = liveQueue.deletedTrabajos.filter(
           (itemId) => !idsToDelete.includes(itemId)
         );
-        savePendingSyncQueue(liveQueue);
+        savePendingSyncQueue(userId, liveQueue);
         syncedIds.trabajos = syncedIds.trabajos.filter(
           (itemId) => !idsToDelete.includes(itemId)
         );
       }
     }
 
-    // 2. Descargar estado remoto actual desde Supabase para reconciliar sin pérdida de datos
+    // 2. Descargar estado remoto actual exclusivo de esta cuenta (`user_id = userId`)
     const [perfilRes, clientesRes, docsRes, trabajosRes] = await Promise.all([
       supabase
         .from('perfil_empresa')
@@ -288,17 +299,16 @@ export async function syncWithSupabase(
     ) {
       return {
         success: false,
-        hasSession: true,
+        userId,
         ...getLatestState()
       };
     }
 
     // =========================================================================
-    // 3. Reconciliar Perfil de Empresa
+    // 3. Reconciliar Perfil de Empresa de esta cuenta
     // =========================================================================
-    const currentSnapshotForPerfil = getLatestState();
-    const localPerfil = currentSnapshotForPerfil.perfil;
-    const queueBeforePerfil = getPendingSyncQueue();
+    const localPerfil = getLatestState().perfil;
+    const queueBeforePerfil = getPendingSyncQueue(userId);
     const remotePerfil = perfilRes.data
       ? normalizeRemotePerfil(
           perfilRes.data as Partial<PerfilEmpresa>,
@@ -314,12 +324,11 @@ export async function syncWithSupabase(
     let resolvedPerfil = localPerfil;
 
     if (!localHasCompanyData && remotePerfil && remoteHasCompanyData) {
-      // Este navegador está vacío y la nube ya tiene datos reales de empresa: adoptar siempre la nube
       resolvedPerfil = remotePerfil;
       if (queueBeforePerfil.perfilDirty) {
-        const liveQueue = getPendingSyncQueue();
+        const liveQueue = getPendingSyncQueue(userId);
         liveQueue.perfilDirty = false;
-        savePendingSyncQueue(liveQueue);
+        savePendingSyncQueue(userId, liveQueue);
       }
     } else if (
       (queueBeforePerfil.perfilDirty &&
@@ -327,7 +336,6 @@ export async function syncWithSupabase(
       (localHasCompanyData && !remoteHasCompanyData) ||
       !remotePerfil
     ) {
-      // Hay cambios locales pendientes o datos locales creados antes de sincronizar con una cuenta vacía
       const shouldMergeCounters =
         !queueBeforePerfil.perfilDirty &&
         remotePerfil &&
@@ -379,12 +387,13 @@ export async function syncWithSupabase(
           .select('*')
           .maybeSingle();
 
+      if (upsertPerfilError) hasWriteErrors = true;
       if (!upsertPerfilError) {
         const latestPerfilNow = getLatestState().perfil;
         if (latestPerfilNow.updated_at === localPerfil.updated_at) {
-          const liveQueue = getPendingSyncQueue();
+          const liveQueue = getPendingSyncQueue(userId);
           liveQueue.perfilDirty = false;
-          savePendingSyncQueue(liveQueue);
+          savePendingSyncQueue(userId, liveQueue);
           resolvedPerfil = upsertedPerfilData
             ? normalizeRemotePerfil(
                 upsertedPerfilData as Partial<PerfilEmpresa>,
@@ -401,7 +410,7 @@ export async function syncWithSupabase(
     }
 
     // =========================================================================
-    // 4. Reconciliar Clientes
+    // 4. Reconciliar Clientes de esta cuenta
     // =========================================================================
     const remoteClienteMap = new Map<string, Cliente>();
     for (const rawCliente of (clientesRes.data as Cliente[]) || []) {
@@ -410,7 +419,7 @@ export async function syncWithSupabase(
     }
 
     const clientesSnapshot = getLatestState().clientes;
-    const queueBeforeClientes = getPendingSyncQueue();
+    const queueBeforeClientes = getPendingSyncQueue(userId);
     const pendingClienteSet = new Set(queueBeforeClientes.upsertedClientes);
     const previouslySyncedClientes = new Set(syncedIds.clientes);
 
@@ -442,11 +451,12 @@ export async function syncWithSupabase(
         .from('clientes')
         .upsert(payloads);
 
+      if (upsertClientesError) hasWriteErrors = true;
       if (!upsertClientesError) {
         const latestClientesNow = new Map(
           getLatestState().clientes.map((cliente) => [cliente.id, cliente])
         );
-        const liveQueue = getPendingSyncQueue();
+        const liveQueue = getPendingSyncQueue(userId);
         const completedIds = new Set<string>();
 
         for (const uploadedCliente of clientesToUpload) {
@@ -468,11 +478,11 @@ export async function syncWithSupabase(
         liveQueue.upsertedClientes = liveQueue.upsertedClientes.filter(
           (itemId) => !completedIds.has(itemId)
         );
-        savePendingSyncQueue(liveQueue);
+        savePendingSyncQueue(userId, liveQueue);
       }
     }
 
-    const liveQueueAfterClientes = getPendingSyncQueue();
+    const liveQueueAfterClientes = getPendingSyncQueue(userId);
     const stillDirtyClientes = new Set(liveQueueAfterClientes.upsertedClientes);
     const deletedClienteIds = new Set(liveQueueAfterClientes.deletedClientes);
     const latestClientesMap = new Map(
@@ -505,7 +515,7 @@ export async function syncWithSupabase(
     );
 
     // =========================================================================
-    // 5. Reconciliar Documentos (Presupuestos y Facturas)
+    // 5. Reconciliar Documentos de esta cuenta
     // =========================================================================
     const remoteDocMap = new Map<string, Documento>();
     for (const rawDoc of (docsRes.data as Documento[]) || []) {
@@ -513,8 +523,26 @@ export async function syncWithSupabase(
       remoteDocMap.set(normalized.id, normalized);
     }
 
-    const docsSnapshot = getLatestState().documentos;
-    const queueBeforeDocs = getPendingSyncQueue();
+    // Rescate seguro de v1: SOLO si esta cuenta ya es dueña de ese ID en Supabase
+    // y en la nube quedó el esqueleto vacío por el bug anterior. Jamás cruza documentos a otra cuenta.
+    const legacyV1Docs = await getLegacyUnscopedDocumentos();
+    const docsSnapshotMap = new Map(
+      getLatestState().documentos.map((doc) => [doc.id, doc])
+    );
+    for (const legacyDoc of legacyV1Docs) {
+      const ownedRemoteDoc = remoteDocMap.get(legacyDoc.id);
+      if (
+        ownedRemoteDoc &&
+        isBlankSkeletonDoc(ownedRemoteDoc) &&
+        !isBlankSkeletonDoc(legacyDoc) &&
+        !docsSnapshotMap.has(legacyDoc.id)
+      ) {
+        docsSnapshotMap.set(legacyDoc.id, legacyDoc);
+      }
+    }
+
+    const docsSnapshot = Array.from(docsSnapshotMap.values());
+    const queueBeforeDocs = getPendingSyncQueue(userId);
     const pendingDocSet = new Set(queueBeforeDocs.upsertedDocumentos);
     const previouslySyncedDocs = new Set(syncedIds.documentos);
 
@@ -568,11 +596,12 @@ export async function syncWithSupabase(
         .from('documentos')
         .upsert(payloads);
 
+      if (upsertDocsError) hasWriteErrors = true;
       if (!upsertDocsError) {
         const latestDocsNow = new Map(
           getLatestState().documentos.map((doc) => [doc.id, doc])
         );
-        const liveQueue = getPendingSyncQueue();
+        const liveQueue = getPendingSyncQueue(userId);
         const completedIds = new Set<string>();
 
         for (const uploadedDoc of docsToUpload) {
@@ -591,11 +620,11 @@ export async function syncWithSupabase(
         liveQueue.upsertedDocumentos = liveQueue.upsertedDocumentos.filter(
           (itemId) => !completedIds.has(itemId)
         );
-        savePendingSyncQueue(liveQueue);
+        savePendingSyncQueue(userId, liveQueue);
       }
     }
 
-    const liveQueueAfterDocs = getPendingSyncQueue();
+    const liveQueueAfterDocs = getPendingSyncQueue(userId);
     const stillDirtyDocs = new Set(liveQueueAfterDocs.upsertedDocumentos);
     const deletedDocIds = new Set(liveQueueAfterDocs.deletedDocumentos);
     const latestDocsMap = new Map(
@@ -629,7 +658,7 @@ export async function syncWithSupabase(
     );
 
     // =========================================================================
-    // 6. Reconciliar Trabajos Frecuentes
+    // 6. Reconciliar Trabajos Frecuentes de esta cuenta
     // =========================================================================
     const remoteTrabajoMap = new Map<string, TrabajoFrecuente>();
     for (const rawTrabajo of (trabajosRes.data as TrabajoFrecuente[]) || []) {
@@ -638,7 +667,7 @@ export async function syncWithSupabase(
     }
 
     const trabajosSnapshot = getLatestState().trabajosFrecuentes;
-    const queueBeforeTrabajos = getPendingSyncQueue();
+    const queueBeforeTrabajos = getPendingSyncQueue(userId);
     const pendingTrabajoSet = new Set(queueBeforeTrabajos.upsertedTrabajos);
     const previouslySyncedTrabajos = new Set(syncedIds.trabajos);
 
@@ -669,6 +698,7 @@ export async function syncWithSupabase(
         .from('trabajos_frecuentes')
         .upsert(payloads);
 
+      if (upsertTrabajosError) hasWriteErrors = true;
       if (!upsertTrabajosError) {
         const latestTrabajosNow = new Map(
           getLatestState().trabajosFrecuentes.map((trabajo) => [
@@ -676,7 +706,7 @@ export async function syncWithSupabase(
             trabajo
           ])
         );
-        const liveQueue = getPendingSyncQueue();
+        const liveQueue = getPendingSyncQueue(userId);
         const completedIds = new Set<string>();
 
         for (const uploadedTrabajo of trabajosToUpload) {
@@ -698,11 +728,11 @@ export async function syncWithSupabase(
         liveQueue.upsertedTrabajos = liveQueue.upsertedTrabajos.filter(
           (itemId) => !completedIds.has(itemId)
         );
-        savePendingSyncQueue(liveQueue);
+        savePendingSyncQueue(userId, liveQueue);
       }
     }
 
-    const liveQueueAfterTrabajos = getPendingSyncQueue();
+    const liveQueueAfterTrabajos = getPendingSyncQueue(userId);
     const stillDirtyTrabajos = new Set(liveQueueAfterTrabajos.upsertedTrabajos);
     const deletedTrabajoIds = new Set(liveQueueAfterTrabajos.deletedTrabajos);
     const latestTrabajosList = getLatestState().trabajosFrecuentes;
@@ -733,7 +763,19 @@ export async function syncWithSupabase(
       (left, right) => right.usos - left.usos
     );
 
-    // 7. Guardar IDs sincronizados para este usuario y persistir copias locales
+    // Verificar una última vez que el usuario no cambió de sesión durante la petición
+    const {
+      data: { session: sessionAtEnd }
+    } = await supabase.auth.getSession();
+    if (!sessionAtEnd?.user || sessionAtEnd.user.id !== userId) {
+      return {
+        success: false,
+        userId: sessionAtEnd?.user?.id ?? null,
+        ...getLatestState()
+      };
+    }
+
+    // 7. Persistir en el espacio aislado exclusivo de `userId`
     saveSyncedIdsForUser(userId, {
       clientes: Array.from(remoteClienteMap.keys()),
       documentos: Array.from(remoteDocMap.keys()),
@@ -741,16 +783,17 @@ export async function syncWithSupabase(
     });
 
     await Promise.all([
-      savePerfilLocal(resolvedPerfil),
-      saveClientesLocal(resolvedClientes),
-      saveDocumentosLocal(resolvedDocumentos),
-      saveTrabajosLocal(resolvedTrabajos)
+      savePerfilLocal(userId, resolvedPerfil),
+      saveClientesLocal(userId, resolvedClientes),
+      saveDocumentosLocal(userId, resolvedDocumentos),
+      saveTrabajosLocal(userId, resolvedTrabajos)
     ]);
 
     return {
       success: true,
-      hasSession: true,
+      userId,
       needsFollowUp,
+      hasWriteErrors,
       perfil: resolvedPerfil,
       clientes: resolvedClientes,
       documentos: resolvedDocumentos,
@@ -759,7 +802,7 @@ export async function syncWithSupabase(
   } catch {
     return {
       success: false,
-      hasSession: false,
+      userId: null,
       ...getLatestState()
     };
   }
