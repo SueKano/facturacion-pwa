@@ -137,6 +137,22 @@ CREATE TRIGGER trg_trabajos_frecuentes_updated_at
 -- ============================================================================
 -- 5. SEGURIDAD: ROW LEVEL SECURITY (RLS) PARA USUARIO AUTENTICADO
 -- ============================================================================
+-- Permiso de acceso a las tablas para quien ha iniciado sesión. Sin él Supabase
+-- responde 403 (permission denied) aunque existan las políticas RLS de abajo,
+-- que siguen limitando cada cuenta a sus propias filas.
+GRANT USAGE ON SCHEMA public TO authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE
+  ON public.perfil_empresa, public.clientes, public.documentos, public.trabajos_frecuentes
+  TO authenticated;
+
+-- Aviso de actividad para el workflow keep-supabase-alive de GitHub (evita la pausa
+-- por inactividad). Solo devuelve true y no lee ninguna tabla.
+CREATE OR REPLACE FUNCTION public.keep_alive()
+RETURNS boolean
+LANGUAGE sql
+STABLE
+AS $$ SELECT true $$;
+
 ALTER TABLE public.perfil_empresa ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.clientes ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.documentos ENABLE ROW LEVEL SECURITY;

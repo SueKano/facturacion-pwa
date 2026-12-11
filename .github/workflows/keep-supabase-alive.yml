@@ -12,15 +12,17 @@ jobs:
     steps:
       - name: Ping Supabase REST API
         env:
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
         run: |
           if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_ANON_KEY" ]; then
-            echo "Faltan los secrets SUPABASE_URL o SUPABASE_ANON_KEY en GitHub."
-            exit 0
+            echo "::error::Faltan los secrets VITE_SUPABASE_URL o VITE_SUPABASE_ANON_KEY en GitHub: Supabase no recibe el aviso y puede pausarse."
+            exit 1
           fi
-          curl -fsS -o /dev/null \
+          curl -fsS -o /dev/null -X POST \
             -H "apikey: $SUPABASE_ANON_KEY" \
             -H "Authorization: Bearer $SUPABASE_ANON_KEY" \
-            "$SUPABASE_URL/rest/v1/perfil_empresa?select=id&limit=1"
+            -H "Content-Type: application/json" \
+            -d '{}' \
+            "$SUPABASE_URL/rest/v1/rpc/keep_alive"
           echo "Supabase activo."
