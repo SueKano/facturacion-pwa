@@ -34,6 +34,23 @@ export interface SyncResult extends SyncDataState {
   needsFollowUp?: boolean;
   /** true si Supabase rechazó algún borrado o subida: hay cambios que siguen sin estar en la nube */
   hasWriteErrors?: boolean;
+  /** Motivo técnico del fallo (tabla y mensaje de Supabase), para poder diagnosticarlo */
+  errorDetail?: string;
+}
+
+function describeSupabaseError(
+  table: string,
+  action: string,
+  error: { code?: string; message?: string; details?: string | null; hint?: string | null }
+): string {
+  const parts = [
+    `${table} (${action})`,
+    error.code ? `[${error.code}]` : '',
+    error.message || 'error desconocido',
+    error.details ? `· ${error.details}` : '',
+    error.hint ? `· ${error.hint}` : ''
+  ];
+  return parts.filter(Boolean).join(' ');
 }
 
 function hasCompanyFiscalData(perfil: PerfilEmpresa): boolean {
@@ -183,6 +200,9 @@ export async function syncWithSupabase(
     return {
       success: false,
       userId: null,
+      errorDetail: !isSupabaseConfigured
+        ? 'Supabase no está configurado en esta versión de la app'
+        : 'Sin cuenta activa o sin conexión',
       ...initialSnapshot
     };
   }
@@ -196,6 +216,9 @@ export async function syncWithSupabase(
       return {
         success: false,
         userId: session?.user?.id ?? null,
+        errorDetail: !session?.user
+          ? 'No hay sesión iniciada en la nube (sesión caducada): cierra sesión y vuelve a entrar'
+          : 'La sesión de la nube es de otra cuenta distinta a la abierta en pantalla',
         ...getLatestState()
       };
     }
@@ -203,6 +226,7 @@ export async function syncWithSupabase(
     const userId = session.user.id;
     let needsFollowUp = false;
     let hasWriteErrors = false;
+    const writeErrors: string[] = [];
 
     // 1. Procesar borrados pendientes de esta cuenta en Supabase primero
     const queueAtStart = getPendingSyncQueue(userId);
@@ -215,7 +239,10 @@ export async function syncWithSupabase(
         .delete()
         .in('id', idsToDelete)
         .eq('user_id', userId);
-      if (error) hasWriteErrors = true;
+      if (error) {
+        hasWriteErrors = true;
+        writeErrors.push(describeSupabaseError('clientes', 'borrar', error));
+      }
       if (!error) {
         const liveQueue = getPendingSyncQueue(userId);
         liveQueue.deletedClientes = liveQueue.deletedClientes.filter(
@@ -235,7 +262,10 @@ export async function syncWithSupabase(
         .delete()
         .in('id', idsToDelete)
         .eq('user_id', userId);
-      if (error) hasWriteErrors = true;
+      if (error) {
+        hasWriteErrors = true;
+        writeErrors.push(describeSupabaseError('documentos', 'borrar', error));
+      }
       if (!error) {
         const liveQueue = getPendingSyncQueue(userId);
         liveQueue.deletedDocumentos = liveQueue.deletedDocumentos.filter(
@@ -255,7 +285,10 @@ export async function syncWithSupabase(
         .delete()
         .in('id', idsToDelete)
         .eq('user_id', userId);
-      if (error) hasWriteErrors = true;
+      if (error) {
+        hasWriteErrors = true;
+        writeErrors.push(describeSupabaseError('trabajos_frecuentes', 'borrar', error));
+      }
       if (!error) {
         const liveQueue = getPendingSyncQueue(userId);
         liveQueue.deletedTrabajos = liveQueue.deletedTrabajos.filter(
@@ -292,15 +325,19 @@ export async function syncWithSupabase(
         .order('usos', { ascending: false })
     ]);
 
-    if (
-      perfilRes.error ||
-      clientesRes.error ||
-      docsRes.error ||
-      trabajosRes.error
-    ) {
+    const downloadErrors = [
+      perfilRes.error && describeSupabaseError('perfil_empresa', 'descargar', perfilRes.error),
+      clientesRes.error && describeSupabaseError('clientes', 'descargar', clientesRes.error),
+      docsRes.error && describeSupabaseError('documentos', 'descargar', docsRes.error),
+      trabajosRes.error &&
+        describeSupabaseError('trabajos_frecuentes', 'descargar', trabajosRes.error)
+    ].filter((item): item is string => Boolean(item));
+
+    if (downloadErrors.length > 0) {
       return {
         success: false,
         userId,
+        errorDetail: [...writeErrors, ...downloadErrors].join('\n'),
         ...getLatestState()
       };
     }
@@ -392,7 +429,10 @@ export async function syncWithSupabase(
           .select('*')
           .maybeSingle();
 
-      if (upsertPerfilError) hasWriteErrors = true;
+      if (upsertPerfilError) {
+        hasWriteErrors = true;
+        writeErrors.push(describeSupabaseError('perfil_empresa', 'subir', upsertPerfilError));
+      }
       if (!upsertPerfilError) {
         const latestPerfilNow = getLatestState().perfil;
         if (latestPerfilNow.updated_at === localPerfil.updated_at) {
@@ -457,7 +497,10 @@ export async function syncWithSupabase(
         .from('clientes')
         .upsert(payloads);
 
-      if (upsertClientesError) hasWriteErrors = true;
+      if (upsertClientesError) {
+        hasWriteErrors = true;
+        writeErrors.push(describeSupabaseError('clientes', 'subir', upsertClientesError));
+      }
       if (!upsertClientesError) {
         const latestClientesNow = new Map(
           getLatestState().clientes.map((cliente) => [cliente.id, cliente])
@@ -602,7 +645,10 @@ export async function syncWithSupabase(
         .from('documentos')
         .upsert(payloads);
 
-      if (upsertDocsError) hasWriteErrors = true;
+      if (upsertDocsError) {
+        hasWriteErrors = true;
+        writeErrors.push(describeSupabaseError('documentos', 'subir', upsertDocsError));
+      }
       if (!upsertDocsError) {
         const latestDocsNow = new Map(
           getLatestState().documentos.map((doc) => [doc.id, doc])
@@ -704,7 +750,10 @@ export async function syncWithSupabase(
         .from('trabajos_frecuentes')
         .upsert(payloads);
 
-      if (upsertTrabajosError) hasWriteErrors = true;
+      if (upsertTrabajosError) {
+        hasWriteErrors = true;
+        writeErrors.push(describeSupabaseError('trabajos_frecuentes', 'subir', upsertTrabajosError));
+      }
       if (!upsertTrabajosError) {
         const latestTrabajosNow = new Map(
           getLatestState().trabajosFrecuentes.map((trabajo) => [
@@ -777,6 +826,7 @@ export async function syncWithSupabase(
       return {
         success: false,
         userId: sessionAtEnd?.user?.id ?? null,
+        errorDetail: 'La sesión cambió mientras se sincronizaba',
         ...getLatestState()
       };
     }
@@ -800,15 +850,19 @@ export async function syncWithSupabase(
       userId,
       needsFollowUp,
       hasWriteErrors,
+      errorDetail: writeErrors.length > 0 ? writeErrors.join('\n') : undefined,
       perfil: resolvedPerfil,
       clientes: resolvedClientes,
       documentos: resolvedDocumentos,
       trabajosFrecuentes: resolvedTrabajos
     };
-  } catch {
+  } catch (unexpected) {
     return {
       success: false,
       userId: null,
+      errorDetail: `Fallo inesperado: ${
+        unexpected instanceof Error ? unexpected.message : String(unexpected)
+      }`,
       ...getLatestState()
     };
   }

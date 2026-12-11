@@ -150,6 +150,7 @@ export const App: React.FC = () => {
     const syncRun = (async (): Promise<boolean> => {
       setSyncStatus('syncing');
       let outcome: 'none' | 'ok' | 'error' = 'none';
+      let lastErrorDetail: string | null = null;
 
       try {
         for (let attempt = 0; attempt < 3; attempt++) {
@@ -192,6 +193,7 @@ export const App: React.FC = () => {
           } else {
             outcome = 'error';
           }
+          lastErrorDetail = outcome === 'error' ? result.errorDetail ?? null : null;
 
           if (!pendingFollowUpRef.current && !result.needsFollowUp) {
             break;
@@ -203,6 +205,13 @@ export const App: React.FC = () => {
           setSyncStatus('offline');
         } else {
           setSyncStatus(outcome === 'error' ? 'error' : 'synced');
+        }
+        // Motivo técnico solo en la consola: la pantalla mantiene el aviso sencillo
+        if (outcome === 'error') {
+          console.warn(
+            '[sync] La nube rechazó la sincronización:',
+            lastErrorDetail || 'Sin detalle del error'
+          );
         }
       }
 
