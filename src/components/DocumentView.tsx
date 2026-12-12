@@ -1265,9 +1265,10 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
                   >
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div className="space-y-1">
-                        <div className="flex items-center gap-2.5">
+                        {/* Número y fecha nunca se parten: si no caben juntos, la fecha baja entera */}
+                        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
                           <span
-                            className={`inline-block rounded-md px-2.5 py-0.5 text-sm font-bold uppercase tabular-nums ${
+                            className={`inline-block whitespace-nowrap rounded-md px-2.5 py-0.5 text-sm font-bold uppercase tabular-nums ${
                               itemIsFactura
                                 ? 'bg-[#1B5E91]/10 text-[#1B5E91]'
                                 : 'bg-slate-200 text-slate-800'
@@ -1275,7 +1276,7 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
                           >
                             {itemIsFactura ? 'Factura' : 'Presupuesto'} {item.numero}
                           </span>
-                          <span className="text-base text-slate-500 tabular-nums">
+                          <span className="whitespace-nowrap text-base text-slate-500 tabular-nums">
                             {formatDateES(item.fecha)}
                           </span>
                         </div>
@@ -1291,7 +1292,7 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
                         )}
                       </div>
 
-                      <div className="text-right tabular-nums">
+                      <div className="w-full text-left tabular-nums sm:w-auto sm:text-right">
                         <span className="block text-xl font-bold text-slate-900 sm:text-2xl">
                           {formatCurrencyES(item.total)}
                         </span>

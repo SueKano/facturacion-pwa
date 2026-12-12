@@ -201,16 +201,16 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
       {/* Documentos recientes */}
       <section className="rounded-xl border border-slate-200 bg-white shadow-2xs overflow-hidden">
-        <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
+        <div className="flex items-center justify-between gap-2 border-b border-slate-200 px-4 py-4 sm:px-5">
           <h2 className="text-lg font-bold text-slate-900 sm:text-xl">
             Documentos recientes
           </h2>
           <button
             type="button"
             onClick={onOpenHistorial}
-            className="min-h-[48px] rounded-lg px-3 py-2 text-base font-semibold text-[#1B5E91] hover:bg-slate-50"
+            className="min-h-[48px] shrink-0 whitespace-nowrap rounded-lg px-2 py-2 text-base font-semibold text-[#1B5E91] hover:bg-slate-50 sm:px-3"
           >
-            Ver todos →
+            Ver todos<span className="hidden sm:inline"> →</span>
           </button>
         </div>
 
@@ -226,9 +226,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 <div key={doc.id} className="p-4 sm:p-5 hover:bg-slate-50/60">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="space-y-1">
-                      <div className="flex items-center gap-2.5">
+                      {/* Número y fecha nunca se parten: si no caben juntos, la fecha baja entera */}
+                      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
                         <span
-                          className={`inline-block rounded-md px-2.5 py-0.5 text-sm font-bold uppercase tracking-wide tabular-nums ${
+                          className={`inline-block whitespace-nowrap rounded-md px-2.5 py-0.5 text-sm font-bold uppercase tracking-wide tabular-nums ${
                             isFactura
                               ? 'bg-[#1B5E91]/10 text-[#1B5E91]'
                               : 'bg-slate-200 text-slate-800'
@@ -236,12 +237,12 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                         >
                           {isFactura ? 'Factura' : 'Presupuesto'} {doc.numero}
                         </span>
-                        <span className="text-base font-medium text-slate-500 tabular-nums">
+                        <span className="whitespace-nowrap text-base font-medium text-slate-500 tabular-nums">
                           {formatDateES(doc.fecha)}
                         </span>
                       </div>
                       <h3 className="text-lg font-bold text-slate-900 sm:text-xl">
-                        {doc.cliente_snapshot.nombre || 'Cliente sin especificar'}
+                        {doc.cliente_snapshot.nombre || 'Cliente sin nombre'}
                       </h3>
                       {doc.ubicacion_obra && (
                         <p className="text-base text-slate-600">
@@ -250,7 +251,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                       )}
                     </div>
 
-                    <div className="text-right">
+                    <div className="w-full text-left sm:w-auto sm:text-right">
                       <span className="block text-xl font-bold text-slate-900 tabular-nums sm:text-2xl">
                         {formatCurrencyES(doc.total)}
                       </span>
@@ -261,11 +262,11 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   </div>
 
                   {/* Acciones rápidas: solo Editar y Ver PDF / Enviar */}
-                  <div className="mt-4 flex flex-wrap gap-2.5">
+                  <div className="mt-4 flex flex-wrap gap-2 sm:gap-2.5">
                     <button
                       type="button"
                       onClick={() => onOpenDocumento(doc, 'editar')}
-                      className="min-h-[48px] flex-1 rounded-lg bg-[#1B5E91] px-4 py-2.5 text-base font-semibold text-white hover:bg-[#164d78]"
+                      className="min-h-[48px] flex-auto whitespace-nowrap rounded-lg bg-[#1B5E91] px-2 py-2.5 text-base font-semibold text-white hover:bg-[#164d78] sm:flex-1 sm:px-4"
                     >
                       Editar
                     </button>
@@ -273,7 +274,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                     <button
                       type="button"
                       onClick={() => onOpenDocumento(doc, 'preview')}
-                      className="min-h-[48px] flex-1 rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-base font-semibold text-slate-800 hover:bg-slate-50"
+                      className="min-h-[48px] flex-auto whitespace-nowrap rounded-lg border border-slate-300 bg-white px-2 py-2.5 text-base font-semibold text-slate-800 hover:bg-slate-50 sm:flex-1 sm:px-4"
                     >
                       Ver PDF / Enviar
                     </button>
