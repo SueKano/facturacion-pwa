@@ -1300,11 +1300,12 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
                       </div>
                     </div>
 
-                    <div className="mt-4 flex flex-wrap gap-2.5">
+                    {/* En el móvil, Editar / Ver PDF / Borrar van en una fila y Convertir debajo a todo el ancho */}
+                    <div className="mt-4 flex flex-wrap gap-2 sm:gap-2.5">
                       <button
                         type="button"
                         onClick={() => onSelectOtherDocumento(item, 'editar')}
-                        className="min-h-[48px] flex-1 rounded-lg bg-[#1B5E91] px-4 py-2 text-base font-semibold text-white hover:bg-[#164d78]"
+                        className="min-h-[48px] flex-auto whitespace-nowrap rounded-lg bg-[#1B5E91] px-2 py-2 text-base font-semibold text-white hover:bg-[#164d78] sm:flex-1 sm:px-4"
                       >
                         Editar
                       </button>
@@ -1312,7 +1313,7 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
                       <button
                         type="button"
                         onClick={() => onSelectOtherDocumento(item, 'preview')}
-                        className="min-h-[48px] flex-1 rounded-lg border border-slate-300 bg-white px-4 py-2 text-base font-semibold text-slate-800 hover:bg-slate-50"
+                        className="min-h-[48px] flex-auto whitespace-nowrap rounded-lg border border-slate-300 bg-white px-2 py-2 text-base font-semibold text-slate-800 hover:bg-slate-50 sm:flex-1 sm:px-4"
                       >
                         Ver PDF / Enviar
                       </button>
@@ -1321,7 +1322,7 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
                         <button
                           type="button"
                           onClick={() => onConvertPresupuestoToFactura(item)}
-                          className="min-h-[48px] flex-1 rounded-lg border border-[#1B5E91] bg-white px-4 py-2 text-base font-semibold text-[#1B5E91] hover:bg-slate-50"
+                          className="order-last min-h-[48px] basis-full whitespace-nowrap rounded-lg border border-[#1B5E91] bg-white px-2 py-2 text-base font-semibold text-[#1B5E91] hover:bg-slate-50 sm:order-none sm:flex-1 sm:basis-0 sm:px-4"
                         >
                           Convertir en Factura
                         </button>
@@ -1329,18 +1330,10 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
 
                       <button
                         type="button"
-                        onClick={() => onDuplicateDocumento(item)}
-                        className="min-h-[48px] rounded-lg border border-slate-300 bg-white px-4 py-2 text-base font-semibold text-slate-800 hover:bg-slate-50"
-                      >
-                        Duplicar
-                      </button>
-
-                      <button
-                        type="button"
                         onClick={() => onRequestDeleteDocumento(item)}
-                        className="flex min-h-[48px] items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-base font-semibold text-red-700 hover:bg-red-50"
+                        className="flex min-h-[48px] flex-auto items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-300 bg-white px-2 py-2 text-base font-semibold text-red-700 hover:bg-red-50 sm:flex-none sm:px-3.5"
                       >
-                        <Trash2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+                        <Trash2 className="hidden h-4 w-4 shrink-0 sm:block" aria-hidden="true" />
                         <span>Borrar</span>
                       </button>
                     </div>
