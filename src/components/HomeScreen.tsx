@@ -170,45 +170,33 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       </section>
 
       {/* Navegación principal: Historial, Clientes, Ajustes */}
-      <section aria-label="Menú principal" className="grid grid-cols-3 gap-3">
-        <button
-          type="button"
-          onClick={onOpenHistorial}
-          className="flex min-h-[68px] flex-col justify-center rounded-xl border border-slate-200 bg-white px-4 py-3 text-left shadow-2xs transition hover:border-slate-400"
-        >
-          <span className="text-lg font-bold text-slate-900 sm:text-xl">
-            Historial
-          </span>
-          <span className="text-sm font-medium text-slate-500 tabular-nums sm:text-base">
-            {documentos.length} registros
-          </span>
-        </button>
-
-        <button
-          type="button"
-          onClick={onOpenClientes}
-          className="flex min-h-[68px] flex-col justify-center rounded-xl border border-slate-200 bg-white px-4 py-3 text-left shadow-2xs transition hover:border-slate-400"
-        >
-          <span className="text-lg font-bold text-slate-900 sm:text-xl">
-            Clientes
-          </span>
-          <span className="text-sm font-medium text-slate-500 tabular-nums sm:text-base">
-            {clientesCount} guardados
-          </span>
-        </button>
-
-        <button
-          type="button"
-          onClick={onOpenAjustes}
-          className="flex min-h-[68px] flex-col justify-center rounded-xl border border-slate-200 bg-white px-4 py-3 text-left shadow-2xs transition hover:border-slate-400"
-        >
-          <span className="text-lg font-bold text-slate-900 sm:text-xl">
-            Ajustes
-          </span>
-          <span className="text-sm font-medium text-slate-500 sm:text-base">
-            Empresa y n.º
-          </span>
-        </button>
+      {/* En el móvil, una tarjeta por fila con el dato a la derecha para que no se parta */}
+      <section aria-label="Menú principal" className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        {[
+          {
+            titulo: 'Historial',
+            detalle: `${documentos.length} ${documentos.length === 1 ? 'documento' : 'documentos'}`,
+            onClick: onOpenHistorial
+          },
+          {
+            titulo: 'Clientes',
+            detalle: `${clientesCount} ${clientesCount === 1 ? 'guardado' : 'guardados'}`,
+            onClick: onOpenClientes
+          },
+          { titulo: 'Ajustes', detalle: 'Empresa y numeración', onClick: onOpenAjustes }
+        ].map((item) => (
+          <button
+            key={item.titulo}
+            type="button"
+            onClick={item.onClick}
+            className="flex min-h-[56px] items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 text-left shadow-2xs transition hover:border-slate-400 sm:min-h-[68px] sm:flex-col sm:items-start sm:justify-center sm:gap-0"
+          >
+            <span className="text-lg font-bold text-slate-900 sm:text-xl">{item.titulo}</span>
+            <span className="text-right text-base font-medium text-slate-500 tabular-nums sm:text-left">
+              {item.detalle}
+            </span>
+          </button>
+        ))}
       </section>
 
       {/* Documentos recientes */}
