@@ -1203,12 +1203,13 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
           ===================================================================== */}
       {effectiveTab === 'historial' && (
         <div className="space-y-5">
-          <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-2xs space-y-4">
+          <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs space-y-4 sm:p-5">
             <h1 className="text-xl font-bold text-slate-900 sm:text-2xl">
               Historial de documentos
             </h1>
 
-            <div className="grid grid-cols-3 gap-2">
+            {/* Cada botón toma el ancho de su texto; si no caben, bajan de línea en vez de desbordarse */}
+            <div className="flex flex-wrap gap-2">
               {[
                 { id: 'todos' as const, label: 'Todos' },
                 { id: 'factura' as const, label: 'Facturas' },
@@ -1218,7 +1219,7 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
                   key={tab.id}
                   type="button"
                   onClick={() => setHistoryFilter(tab.id)}
-                  className={`min-h-[48px] rounded-lg border px-3 py-2 text-base font-semibold transition ${
+                  className={`min-h-[48px] flex-auto whitespace-nowrap rounded-lg border px-2 py-2 text-base font-semibold transition sm:px-3 ${
                     historyFilter === tab.id
                       ? 'border-[#1B5E91] bg-[#1B5E91] text-white'
                       : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
