@@ -932,7 +932,7 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
                       />
                     </div>
 
-                    <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                    <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
                       <div>
                         <label className="mb-1 block text-base font-semibold text-slate-700">
                           Cantidad
@@ -1013,11 +1013,12 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
                         </div>
                       </div>
 
-                      <div className="flex flex-col justify-center rounded-lg border border-slate-300 bg-white px-3.5 py-2">
+                      {/* En el móvil va en su propia franja a todo el ancho para que el importe no se parta */}
+                      <div className="col-span-2 flex flex-col justify-center rounded-lg border border-slate-300 bg-white px-3.5 py-2 md:col-span-1">
                         <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
                           Importe sin IVA
                         </span>
-                        <span className="mt-0.5 text-xl font-bold text-slate-900 tabular-nums">
+                        <span className="mt-0.5 whitespace-nowrap text-xl font-bold text-slate-900 tabular-nums md:whitespace-normal">
                           {formatCurrencyES(partida.subtotal)}
                         </span>
                         {tieneDescuentoLinea && ahorroDescuentoLinea > 0 && (
