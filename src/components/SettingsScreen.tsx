@@ -130,6 +130,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
     formData.anio_facturacion
   );
   const previewQuoteNum = formatQuoteNumber(formData.proximo_num_presupuesto);
+  const portadaActiva = formData.portada_activa !== false;
 
   return (
     <main className="mx-auto max-w-3xl px-4 py-6 pb-24 space-y-5">
@@ -293,6 +294,62 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
               </span>
             </div>
           </div>
+        </section>
+
+        {/* Carta de presentación de los presupuestos */}
+        <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-2xs space-y-4">
+          <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+            <h2 className="text-lg font-bold text-slate-900">
+              Carta de presentación
+            </h2>
+            {!isUnlocked && (
+              <span className="flex items-center gap-1 text-sm font-medium text-slate-500">
+                <Lock className="h-4 w-4" aria-hidden="true" /> Bloqueado
+              </span>
+            )}
+          </div>
+
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <p className="text-base text-slate-600">
+              {portadaActiva
+                ? 'Sale como primera página en el PDF de todos los presupuestos.'
+                : 'Los presupuestos salen sin carta de presentación.'}
+            </p>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={portadaActiva}
+              disabled={!isUnlocked}
+              onClick={() =>
+                setFormData({ ...formData, portada_activa: !portadaActiva })
+              }
+              className={`min-h-[48px] shrink-0 rounded-lg border px-5 py-2 text-base font-bold transition disabled:opacity-60 ${
+                portadaActiva
+                  ? 'border-[#1B5E91] bg-[#1B5E91] text-white'
+                  : 'border-slate-300 bg-white text-slate-700'
+              }`}
+            >
+              {portadaActiva ? 'Activada' : 'Desactivada'}
+            </button>
+          </div>
+
+          {portadaActiva && (
+            <div>
+              <label className="mb-1 block text-base font-semibold text-slate-700">
+                Título de la carta
+              </label>
+              <input
+                type="text"
+                disabled={!isUnlocked}
+                value={formData.portada_titulo ?? 'División Reformas'}
+                onChange={(e) =>
+                  setFormData({ ...formData, portada_titulo: e.target.value })
+                }
+                placeholder="Ej: División Reformas"
+                className="min-h-[50px] w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-lg font-semibold text-slate-900 disabled:bg-slate-100 disabled:text-slate-700"
+              />
+            </div>
+          )}
         </section>
 
         {/* Datos fiscales */}

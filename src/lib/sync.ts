@@ -108,6 +108,9 @@ function normalizeRemotePerfil(
       remoteRaw.clausula_garantia ??
       'Esta Factura Garantiza el trabajo realizado por 3 años.',
     logo_data_url: remoteRaw.logo_data_url ?? null,
+    portada_activa: remoteRaw.portada_activa ?? fallback.portada_activa ?? true,
+    portada_titulo:
+      remoteRaw.portada_titulo ?? fallback.portada_titulo ?? 'División Reformas',
     proximo_num_factura: Math.max(
       1,
       Number(remoteRaw.proximo_num_factura) || 1
@@ -414,6 +417,8 @@ export async function syncWithSupabase(
         iban: perfilToUpload.iban || '',
         clausula_garantia: perfilToUpload.clausula_garantia || '',
         logo_data_url: perfilToUpload.logo_data_url || null,
+        portada_activa: perfilToUpload.portada_activa !== false,
+        portada_titulo: perfilToUpload.portada_titulo ?? 'División Reformas',
         proximo_num_factura: Math.max(
           1,
           Math.round(Number(perfilToUpload.proximo_num_factura) || 1)

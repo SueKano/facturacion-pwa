@@ -67,6 +67,8 @@ export const DEFAULT_PERFIL_EMPRESA: PerfilEmpresa = {
   iban: '',
   clausula_garantia: 'Esta Factura Garantiza el trabajo realizado por 3 años.',
   logo_data_url: null,
+  portada_activa: true,
+  portada_titulo: 'División Reformas',
   proximo_num_factura: 1,
   proximo_num_presupuesto: 1,
   anio_facturacion: currentYear,

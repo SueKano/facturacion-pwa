@@ -17,6 +17,10 @@ export interface PerfilEmpresa {
   iban: string;
   clausula_garantia: string;
   logo_data_url: string | null;
+  /** Carta de presentación como primera página de los presupuestos (activa si no es false) */
+  portada_activa?: boolean;
+  /** Título centrado de la carta de presentación (ej. "División Reformas") */
+  portada_titulo?: string;
   proximo_num_factura: number;
   proximo_num_presupuesto: number;
   anio_facturacion: number;

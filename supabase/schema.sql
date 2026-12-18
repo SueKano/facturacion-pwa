@@ -32,6 +32,8 @@ CREATE TABLE IF NOT EXISTS public.perfil_empresa (
   iban TEXT NOT NULL DEFAULT '',
   clausula_garantia TEXT NOT NULL DEFAULT 'Esta Factura Garantiza el trabajo realizado por 3 años.',
   logo_data_url TEXT DEFAULT NULL,
+  portada_activa BOOLEAN NOT NULL DEFAULT TRUE,
+  portada_titulo TEXT NOT NULL DEFAULT 'División Reformas',
   proximo_num_factura INTEGER NOT NULL DEFAULT 1,
   proximo_num_presupuesto INTEGER NOT NULL DEFAULT 1,
   anio_facturacion INTEGER NOT NULL DEFAULT EXTRACT(YEAR FROM CURRENT_DATE)::INTEGER,
@@ -43,6 +45,11 @@ CREATE TABLE IF NOT EXISTS public.perfil_empresa (
 -- Bases de datos creadas antes de existir el nombre comercial
 ALTER TABLE public.perfil_empresa
   ADD COLUMN IF NOT EXISTS nombre_comercial TEXT NOT NULL DEFAULT '';
+
+-- Bases de datos creadas antes de existir la carta de presentación de los presupuestos
+ALTER TABLE public.perfil_empresa
+  ADD COLUMN IF NOT EXISTS portada_activa BOOLEAN NOT NULL DEFAULT TRUE,
+  ADD COLUMN IF NOT EXISTS portada_titulo TEXT NOT NULL DEFAULT 'División Reformas';
 
 DROP TRIGGER IF EXISTS trg_perfil_empresa_updated_at ON public.perfil_empresa;
 CREATE TRIGGER trg_perfil_empresa_updated_at

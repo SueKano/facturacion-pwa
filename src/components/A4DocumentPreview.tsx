@@ -7,10 +7,12 @@ import {
   formatDateES,
   formatDiscountES,
   formatQuantityDisplay,
+  getCoverLetterTexts,
   getPartidasParaImprimir,
   groupPartidasByCapitulo,
   hasAnyCapitulo,
-  isCapituloPartida
+  isCapituloPartida,
+  isCoverPageEnabled
 } from '../utils/formatters';
 import {
   downloadInstalvertPdf,
@@ -95,6 +97,8 @@ export const A4DocumentPreview: React.FC<A4DocumentPreviewProps> = ({
 
   const activeScale = isZoomed ? 1 : fitScale;
   const canToggleZoom = fitScale < 0.96;
+  const showCoverPage = isCoverPageEnabled(documento, perfil);
+  const carta = getCoverLetterTexts(documento, perfil);
 
   // Igual que en el PDF: los capítulos que aún no tienen trabajos no se muestran
   const partidasImprimibles = getPartidasParaImprimir(documento.partidas);
@@ -225,16 +229,98 @@ export const A4DocumentPreview: React.FC<A4DocumentPreviewProps> = ({
               ref={sheetRef}
               style={{
                 width: `${A4_WIDTH_PX}px`,
-                minHeight: `${A4_MIN_HEIGHT_PX}px`,
                 transform: `scale(${activeScale})`,
                 transformOrigin: 'top left'
               }}
-              className="print-only-sheet flex flex-col justify-between border border-slate-300 bg-white p-11 text-slate-900 shadow-md"
+              className="space-y-6"
             >
-              {/* BLOQUE SUPERIOR Y CUERPO DE LA FACTURA / PRESUPUESTO */}
-              <div>
-                {/* 1. CABECERA */}
-                {renderCompanyHeader()}
+              {/* HOJA 1 OPCIONAL: PORTADA / CARTA DE PRESENTACIÓN (SOLO PRESUPUESTOS) */}
+              {showCoverPage && (
+                <div
+                  style={{ minHeight: `${A4_MIN_HEIGHT_PX}px` }}
+                  className="print-only-sheet relative flex flex-col justify-between overflow-hidden border border-slate-300 bg-white p-11 text-slate-900 shadow-md print:break-after-page"
+                >
+                  <div>
+                    {/* Cabecera de empresa */}
+                    {renderCompanyHeader()}
+
+                    {/* Título centrado subrayado (ej. División Reformas), configurable en Ajustes */}
+                    {carta.titulo && (
+                      <div className="mt-7 text-center">
+                        <span className="inline-block border-b-2 border-[#1E3A8A] pb-0.5 font-serif text-2xl font-bold italic text-[#1E3A8A]">
+                          {carta.titulo}
+                        </span>
+                      </div>
+                    )}
+
+                    {/* Referencia y fecha a la derecha */}
+                    <div className="mt-12 text-right space-y-2.5">
+                      <p className="text-xl font-bold text-slate-900 tabular-nums">
+                        {carta.referencia}
+                      </p>
+                      <p className="text-base text-slate-800">{carta.lugarYFecha}</p>
+                    </div>
+
+                    {/* Cuerpo formal de la carta */}
+                    <div className="mt-14 space-y-8 text-base leading-relaxed text-slate-900">
+                      <p>{carta.saludo}</p>
+
+                      <p className="text-justify">
+                        {carta.introduccion}{' '}
+                        <span className="font-bold italic text-[#0284C7] underline decoration-[#0284C7] decoration-2 underline-offset-4">
+                          {carta.asunto}
+                        </span>
+                      </p>
+
+                      <p className="text-justify">{carta.cierre}</p>
+
+                      <p className="pt-8 pr-8 text-right text-base text-slate-900">
+                        {carta.firma}
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Pie de portada: Departamento Técnico-Comercial, Email, círculo decorativo y Ejemplar */}
+                  <div className="mt-12 space-y-8">
+                    <div className="text-center space-y-1.5">
+                      {perfil.telefonos?.trim() && (
+                        <p className="font-serif text-sm font-bold uppercase tracking-wide text-[#1E3A8A] tabular-nums">
+                          DEPARTAMENTO TÉCNICO-COMERCIAL: {perfil.telefonos}
+                        </p>
+                      )}
+                      {perfil.email?.trim() && (
+                        <p className="font-serif text-sm text-slate-800">
+                          E-mail: {perfil.email}
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="relative flex items-end justify-between pt-4">
+                      <div className="relative flex h-14 w-14 items-center justify-center rounded-full bg-[#1B5E91]/25">
+                        <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[#1B5E91]/75 text-base font-semibold text-white tabular-nums">
+                          1
+                        </div>
+                      </div>
+
+                      <span className="pb-2 text-xs font-bold text-[#2563EB]">
+                        Ejemplar para el interesado.
+                      </span>
+
+                      <div className="pointer-events-none absolute bottom-1 left-10 right-0 h-[1px] bg-[#1B5E91]/35" />
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* HOJA PRINCIPAL DEL PRESUPUESTO / FACTURA */}
+              <div
+                style={{ minHeight: `${A4_MIN_HEIGHT_PX}px` }}
+                className="print-only-sheet flex flex-col justify-between border border-slate-300 bg-white p-11 text-slate-900 shadow-md"
+              >
+                {/* BLOQUE SUPERIOR Y CUERPO DE LA FACTURA / PRESUPUESTO */}
+                <div>
+                  {/* 1. CABECERA */}
+                  {renderCompanyHeader()}
 
                 {/* 2. METADATOS Y CLIENTE */}
                 <div className="mt-4 flex flex-row items-center justify-between gap-4 border border-slate-400 bg-slate-50 px-3.5 py-2.5">
@@ -502,8 +588,11 @@ export const A4DocumentPreview: React.FC<A4DocumentPreviewProps> = ({
                     {perfil.nombre_empresa} · CIF: {perfil.cif} · {perfil.direccion} ·
                     Tel: {perfil.telefonos}
                   </span>
-                  <span className="shrink-0 tabular-nums">1/1</span>
+                  <span className="shrink-0 tabular-nums">
+                    {showCoverPage ? '2/2' : '1/1'}
+                  </span>
                 </div>
+              </div>
               </div>
             </div>
           </div>

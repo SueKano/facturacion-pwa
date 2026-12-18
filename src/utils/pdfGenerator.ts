@@ -6,10 +6,12 @@ import {
   formatDateES,
   formatDiscountES,
   formatQuantityDisplay,
+  getCoverLetterTexts,
   getPartidasParaImprimir,
   groupPartidasByCapitulo,
   hasAnyCapitulo,
-  isCapituloPartida
+  isCapituloPartida,
+  isCoverPageEnabled
 } from './formatters';
 
 const PT_TO_MM = 0.3528;
@@ -247,6 +249,187 @@ export function createInstalvertPdf(documento: Documento, perfil: PerfilEmpresa)
   };
 
   let y = drawPageHeader();
+
+  const showCoverPage = isCoverPageEnabled(documento, perfil);
+
+  // =========================================================================
+  // 1B. PORTADA / CARTA DE PRESENTACIÓN OPCIONAL (PÁGINA 1 EN PRESUPUESTOS)
+  // =========================================================================
+  if (showCoverPage) {
+    const carta = getCoverLetterTexts(documento, perfil);
+
+    // Título centrado subrayado (ej. División Reformas), configurable en Ajustes
+    if (carta.titulo) {
+      y += 9;
+      pdf.setTextColor(30, 58, 138);
+      pdf.setFont('times', 'bolditalic');
+      pdf.setFontSize(17);
+      pdf.text(carta.titulo, pageWidth / 2, y, { align: 'center' });
+      const divW = pdf.getTextWidth(carta.titulo);
+      pdf.setDrawColor(30, 58, 138);
+      pdf.setLineWidth(0.5);
+      pdf.line(
+        pageWidth / 2 - divW / 2,
+        y + 1.3,
+        pageWidth / 2 + divW / 2,
+        y + 1.3
+      );
+    }
+
+    // Referencia y fecha a la derecha
+    y += 22;
+    pdf.setTextColor(15, 23, 42);
+    pdf.setFont('helvetica', 'bold');
+    pdf.setFontSize(13.5);
+    pdf.text(carta.referencia, pageWidth - margin, y, { align: 'right' });
+
+    y += 9;
+    pdf.setFont('helvetica', 'normal');
+    pdf.setFontSize(10.5);
+    pdf.setTextColor(30, 41, 59);
+    pdf.text(carta.lugarYFecha, pageWidth - margin, y, { align: 'right' });
+
+    // Saludo y cuerpo de la carta
+    const letterLeft = margin + 4;
+    const letterWidth = contentWidth - 8;
+
+    y += 24;
+    pdf.setTextColor(15, 23, 42);
+    pdf.setFont('helvetica', 'normal');
+    pdf.setFontSize(11);
+    pdf.text(carta.saludo, letterLeft, y);
+
+    // Párrafo con el asunto destacado en azul negrita cursiva subrayado
+    y += 18;
+    pdf.setFont('helvetica', 'normal');
+    pdf.setFontSize(11);
+    pdf.setTextColor(15, 23, 42);
+    // Ancho de la introducción más un espacio antes del asunto
+    const prefixW =
+      pdf.getTextWidth(carta.introduccion) + pdf.getTextWidth(' ') * 1.3;
+
+    pdf.text(carta.introduccion, letterLeft, y);
+
+    pdf.setFont('helvetica', 'bolditalic');
+    pdf.setFontSize(11.5);
+    pdf.setTextColor(2, 132, 199);
+    pdf.setDrawColor(2, 132, 199);
+    pdf.setLineWidth(0.45);
+
+    const firstLineAvailW = Math.max(0, letterWidth - prefixW);
+    const words = carta.asunto.split(/\s+/).filter(Boolean);
+    let currentLine = '';
+    let isFirstAsuntoLine = true;
+    let asuntoY = y;
+
+    const flushAsuntoLine = (text: string, startX: number, lineY: number) => {
+      if (!text) return;
+      pdf.text(text, startX, lineY);
+      const w = pdf.getTextWidth(text);
+      pdf.line(startX, lineY + 1.1, startX + w, lineY + 1.1);
+    };
+
+    for (const word of words) {
+      const candidate = currentLine ? `${currentLine} ${word}` : word;
+      const limitW = isFirstAsuntoLine ? firstLineAvailW : letterWidth;
+      if (pdf.getTextWidth(candidate) <= limitW) {
+        currentLine = candidate;
+      } else {
+        if (currentLine) {
+          flushAsuntoLine(
+            currentLine,
+            isFirstAsuntoLine ? letterLeft + prefixW : letterLeft,
+            asuntoY
+          );
+          asuntoY += 6;
+          isFirstAsuntoLine = false;
+          currentLine = word;
+        } else {
+          // No cabe ni la primera palabra en la línea del prefijo: bajar directamente
+          if (isFirstAsuntoLine) {
+            asuntoY += 6;
+            isFirstAsuntoLine = false;
+          }
+          currentLine = word;
+        }
+      }
+    }
+    if (currentLine) {
+      flushAsuntoLine(
+        currentLine,
+        isFirstAsuntoLine ? letterLeft + prefixW : letterLeft,
+        asuntoY
+      );
+    }
+
+    y = asuntoY + 20;
+
+    // Párrafo de cierre
+    pdf.setFont('helvetica', 'normal');
+    pdf.setFontSize(11);
+    pdf.setTextColor(15, 23, 42);
+    const closingLines = pdf.splitTextToSize(carta.cierre, letterWidth) as string[];
+    pdf.text(closingLines, letterLeft, y, { lineHeightFactor: 1.45 });
+    y += closingLines.length * 6.2 + 20;
+
+    // Firma derecha
+    pdf.setFont('helvetica', 'normal');
+    pdf.setFontSize(11);
+    pdf.text(carta.firma, pageWidth - margin - 14, y, { align: 'right' });
+
+    // Bloque inferior de contacto
+    const contactY = pageHeight - 52;
+    if (perfil.telefonos?.trim()) {
+      pdf.setTextColor(30, 58, 138);
+      pdf.setFont('times', 'bold');
+      pdf.setFontSize(10.5);
+      pdf.text(
+        `DEPARTAMENTO TÉCNICO-COMERCIAL: ${perfil.telefonos}`,
+        pageWidth / 2,
+        contactY,
+        { align: 'center' }
+      );
+    }
+    if (perfil.email?.trim()) {
+      pdf.setTextColor(30, 41, 59);
+      pdf.setFont('times', 'normal');
+      pdf.setFontSize(10);
+      pdf.text(`E-mail: ${perfil.email}`, pageWidth / 2, contactY + 7, {
+        align: 'center'
+      });
+    }
+
+    // Círculo decorativo con número 1, línea sutil y nota "Ejemplar para el interesado."
+    const circleX = margin + 9;
+    const circleY = pageHeight - 20;
+    pdf.setFillColor(186, 208, 230);
+    pdf.circle(circleX, circleY, 9.5, 'F');
+    pdf.setFillColor(120, 158, 198);
+    pdf.circle(circleX, circleY + 1.2, 7.2, 'F');
+
+    pdf.setTextColor(255, 255, 255);
+    pdf.setFont('times', 'normal');
+    pdf.setFontSize(11);
+    pdf.text('1', circleX, circleY + 2.4, { align: 'center' });
+
+    pdf.setDrawColor(148, 180, 212);
+    pdf.setLineWidth(0.35);
+    pdf.line(circleX + 6, pageHeight - 11.5, pageWidth - margin, pageHeight - 19);
+
+    pdf.setTextColor(37, 99, 235);
+    pdf.setFont('helvetica', 'bold');
+    pdf.setFontSize(8.5);
+    pdf.text(
+      'Ejemplar para el interesado.',
+      pageWidth - margin - 2,
+      pageHeight - 20.5,
+      { align: 'right' }
+    );
+
+    // Pasar a página 2 para el cuerpo del presupuesto
+    pdf.addPage();
+    y = drawPageHeader();
+  }
 
   // =========================================================================
   // 2. METADATOS Y CLIENTE (Cajas rectas de factura formal)
@@ -704,10 +887,11 @@ export function createInstalvertPdf(documento: Documento, perfil: PerfilEmpresa)
     { align: 'center' }
   );
 
-  // Pie de página centrado + número de página en todas las páginas
+  // Pie de página centrado + número de página en todas las páginas (salvo la portada, que lleva su propio pie)
   const totalPages = pdf.getNumberOfPages();
   const footerY = pageHeight - 10;
   for (let pageNum = 1; pageNum <= totalPages; pageNum++) {
+    if (showCoverPage && pageNum === 1) continue;
     pdf.setPage(pageNum);
     pdf.setDrawColor(203, 213, 225);
     pdf.setLineWidth(0.25);

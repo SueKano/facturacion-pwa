@@ -269,6 +269,42 @@ export function formatDateES(isoDate: string): string {
   return `${parts[2]}-${parts[1]}-${parts[0]}`;
 }
 
+const SPANISH_MONTHS = [
+  'enero',
+  'febrero',
+  'marzo',
+  'abril',
+  'mayo',
+  'junio',
+  'julio',
+  'agosto',
+  'septiembre',
+  'octubre',
+  'noviembre',
+  'diciembre'
+];
+
+/**
+ * Convierte fecha ISO "YYYY-MM-DD" a formato largo español (ej. "23 de noviembre de 2026")
+ */
+export function formatLongDateES(isoDate: string): string {
+  if (!isoDate) return '';
+  const parts = isoDate.split('T')[0].split('-');
+  if (parts.length !== 3) return isoDate;
+  const year = Number(parts[0]);
+  const monthIdx = Number(parts[1]) - 1;
+  const day = Number(parts[2]);
+  if (
+    !Number.isFinite(year) ||
+    !Number.isFinite(day) ||
+    monthIdx < 0 ||
+    monthIdx > 11
+  ) {
+    return formatDateES(isoDate);
+  }
+  return `${day} de ${SPANISH_MONTHS[monthIdx]} de ${year}`;
+}
+
 /**
  * Devuelve la fecha actual en formato YYYY-MM-DD local
  */
@@ -343,6 +379,67 @@ export function getPartidasParaImprimir(
     const siguiente = partidas[idx + 1];
     return Boolean(siguiente) && !isCapituloPartida(siguiente);
   });
+}
+
+/**
+ * Saca la ciudad de una dirección escrita de corrido
+ * (ej. "Avda. Alberto Alcocer, 49, 28016 Madrid" -> "Madrid").
+ */
+export function extractCityFromAddress(direccion: string | undefined): string {
+  const texto = direccion || '';
+  // "28016 Madrid" o, si va al revés, "Madrid 28016"
+  const cpDelante = texto.match(/\b\d{5}[\s-]+([^,(\d]+)/);
+  if (cpDelante) return cpDelante[1].trim();
+  const cpDetras = texto.match(/(?:^|,)\s*([^,\d]+?)\s+\d{5}\b/);
+  return cpDetras ? cpDetras[1].trim() : '';
+}
+
+/**
+ * La carta de presentación sale como primera página de los presupuestos,
+ * salvo que se haya desactivado en Ajustes.
+ */
+export function isCoverPageEnabled(
+  documento: Pick<Documento, 'tipo'>,
+  perfil: Pick<PerfilEmpresa, 'portada_activa'>
+): boolean {
+  return documento.tipo === 'presupuesto' && perfil.portada_activa !== false;
+}
+
+export interface CoverLetterTexts {
+  titulo: string;
+  referencia: string;
+  /** Ciudad de la empresa y fecha larga (ej. "Madrid 23 de noviembre de 2026") */
+  lugarYFecha: string;
+  saludo: string;
+  introduccion: string;
+  /** Asunto destacado en azul al final de la introducción */
+  asunto: string;
+  cierre: string;
+  firma: string;
+}
+
+/**
+ * Textos de la carta de presentación, compartidos por el PDF y la vista previa.
+ */
+export function getCoverLetterTexts(
+  documento: Pick<Documento, 'numero' | 'fecha' | 'referencia'>,
+  perfil: Pick<PerfilEmpresa, 'portada_titulo' | 'direccion'>
+): CoverLetterTexts {
+  const asuntoBase =
+    documento.referencia?.trim() || 'Trabajos de Reforma de Vivienda';
+  const ciudad = extractCityFromAddress(perfil.direccion) || 'Madrid';
+  return {
+    titulo: (perfil.portada_titulo ?? 'División Reformas').trim(),
+    referencia: `N/ref.: ${documento.numero}`,
+    lugarYFecha: `${ciudad} ${formatLongDateES(documento.fecha)}`,
+    saludo: 'Muy Srs. Nuestros:',
+    introduccion:
+      'Por el presente, nos es grato adjuntar oferta solicitada por Uds. para los:',
+    asunto: /[.!?]$/.test(asuntoBase) ? asuntoBase : `${asuntoBase}.`,
+    cierre:
+      'Sin otro particular, y agradeciendo la confianza depositada en nuestra firma, nos ponemos a su disposición para resolver cualquier tipo de duda relacionada con el presupuesto y aprovechamos la ocasión para saludarles muy atentamente.',
+    firma: 'La Empresa:'
+  };
 }
 
 /**
