@@ -132,6 +132,7 @@ function normalizeRemoteCliente(remoteRaw: Cliente): Cliente {
     codigo_postal: migrated.codigo_postal ?? '',
     ciudad: migrated.ciudad ?? 'Madrid',
     telefono: migrated.telefono ?? '',
+    info_adicional: migrated.info_adicional ?? '',
     created_at: migrated.created_at || new Date().toISOString(),
     updated_at: migrated.updated_at || new Date().toISOString()
   };
@@ -144,7 +145,8 @@ function normalizeRemoteDocumento(remoteRaw: Documento): Documento {
     direccion: '',
     codigo_postal: '',
     ciudad: 'Madrid',
-    telefono: ''
+    telefono: '',
+    info_adicional: ''
   };
   return {
     ...remoteRaw,
@@ -153,7 +155,10 @@ function normalizeRemoteDocumento(remoteRaw: Documento): Documento {
     fecha: remoteRaw.fecha || getTodayISO(),
     ubicacion_obra: remoteRaw.ubicacion_obra ?? '',
     cliente_id: remoteRaw.cliente_id || null,
-    cliente_snapshot: migrateLegacyClientShape(rawSnapshot),
+    cliente_snapshot: {
+      ...migrateLegacyClientShape(rawSnapshot),
+      info_adicional: rawSnapshot.info_adicional ?? ''
+    },
     partidas: Array.isArray(remoteRaw.partidas) ? remoteRaw.partidas : [],
     iva_porcentaje: normalizeIva(remoteRaw.iva_porcentaje),
     base_imponible: Number(remoteRaw.base_imponible) || 0,
@@ -490,6 +495,7 @@ export async function syncWithSupabase(
         codigo_postal: cliente.codigo_postal || '',
         ciudad: cliente.ciudad || 'Madrid',
         telefono: cliente.telefono || '',
+        info_adicional: cliente.info_adicional || '',
         updated_at: cliente.updated_at || new Date().toISOString()
       }));
 

@@ -203,8 +203,36 @@ export function createInstalvertPdf(documento: Documento, perfil: PerfilEmpresa)
   y += 11.5;
 
   // Caja dividida en 2 columnas: Cliente (izquierda) | Fecha (derecha)
-  const clientBoxHeight = 25;
+  const cli = documento.cliente_snapshot;
   const colSplitX = margin + contentWidth * 0.74;
+  const clientColMaxWidth = colSplitX - margin - 7;
+
+  const cifAndTel = [
+    cli.cif ? `CIF/NIF: ${cli.cif}` : '',
+    cli.telefono ? `Tel.: ${cli.telefono}` : ''
+  ]
+    .filter(Boolean)
+    .join('   ·   ');
+  const direccionLine = cli.direccion?.trim()
+    ? `Dirección: ${cli.direccion.trim()}`
+    : '';
+  const cpCiudad = [cli.codigo_postal?.trim(), cli.ciudad?.trim()]
+    .filter(Boolean)
+    .join(' ');
+  const infoAdicional = cli.info_adicional?.trim() || '';
+
+  pdf.setFont('helvetica', 'normal');
+  pdf.setFontSize(8.8);
+  const rawExtraLines = [cifAndTel, direccionLine, cpCiudad, infoAdicional].filter(
+    Boolean
+  );
+  const extraLines: string[] = [];
+  for (const line of rawExtraLines) {
+    const split = pdf.splitTextToSize(line, clientColMaxWidth) as string[];
+    extraLines.push(...split);
+  }
+
+  const clientBoxHeight = Math.max(25, 13.5 + extraLines.length * 4.8);
 
   pdf.setFillColor(255, 255, 255);
   pdf.setDrawColor(148, 163, 184);
@@ -212,7 +240,6 @@ export function createInstalvertPdf(documento: Documento, perfil: PerfilEmpresa)
   pdf.rect(margin, y, contentWidth, clientBoxHeight, 'FD');
   pdf.line(colSplitX, y, colSplitX, y + clientBoxHeight);
 
-  const cli = documento.cliente_snapshot;
   pdf.setTextColor(100, 116, 139);
   pdf.setFont('helvetica', 'bold');
   pdf.setFontSize(7.8);
@@ -226,31 +253,23 @@ export function createInstalvertPdf(documento: Documento, perfil: PerfilEmpresa)
   pdf.setFont('helvetica', 'normal');
   pdf.setFontSize(8.8);
   pdf.setTextColor(30, 41, 59);
-  const cifAndTel = [
-    cli.cif ? `CIF/NIF: ${cli.cif}` : '',
-    cli.telefono ? `Tel.: ${cli.telefono}` : ''
-  ]
-    .filter(Boolean)
-    .join('   ·   ');
-  if (cifAndTel) {
-    pdf.text(cifAndTel, margin + 3.5, y + 15);
-  }
-  const cpCiudad = [cli.codigo_postal, cli.ciudad].filter(Boolean).join(' ');
-  const fullAddr = [cli.direccion, cpCiudad].filter(Boolean).join(' - ');
-  if (fullAddr) {
-    pdf.text(`Dirección: ${fullAddr}`, margin + 3.5, y + 20.2);
-  }
+  extraLines.forEach((line, idx) => {
+    pdf.text(line, margin + 3.5, y + 15 + idx * 4.6);
+  });
 
   const dateCenterX = colSplitX + (pageWidth - margin - colSplitX) / 2;
+  const dateCenterY = y + clientBoxHeight / 2;
   pdf.setTextColor(100, 116, 139);
   pdf.setFont('helvetica', 'bold');
   pdf.setFontSize(7.8);
-  pdf.text('FECHA', dateCenterX, y + 7.5, { align: 'center' });
+  pdf.text('FECHA', dateCenterX, dateCenterY - 3, { align: 'center' });
 
   pdf.setTextColor(15, 23, 42);
   pdf.setFont('helvetica', 'bold');
   pdf.setFontSize(11);
-  pdf.text(formatDateES(documento.fecha), dateCenterX, y + 16, { align: 'center' });
+  pdf.text(formatDateES(documento.fecha), dateCenterX, dateCenterY + 4.5, {
+    align: 'center'
+  });
 
   y += clientBoxHeight + 6;
 

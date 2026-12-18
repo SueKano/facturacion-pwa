@@ -32,6 +32,8 @@ export interface Cliente {
   codigo_postal: string;
   ciudad: string;
   telefono: string;
+  /** Campo libre opcional para cualquier dato adicional del cliente */
+  info_adicional?: string;
   created_at: string;
   updated_at: string;
 }
@@ -43,6 +45,8 @@ export interface ClienteSnapshot {
   codigo_postal: string;
   ciudad: string;
   telefono: string;
+  /** Campo libre opcional para cualquier dato adicional del cliente */
+  info_adicional?: string;
 }
 
 export interface PartidaTrabajo {

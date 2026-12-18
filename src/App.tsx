@@ -652,7 +652,8 @@ export const App: React.FC = () => {
         direccion: '',
         codigo_postal: '',
         ciudad: 'Madrid',
-        telefono: ''
+        telefono: '',
+        info_adicional: ''
       },
       partidas: [
         {

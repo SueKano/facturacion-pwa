@@ -62,9 +62,14 @@ CREATE TABLE IF NOT EXISTS public.clientes (
   codigo_postal TEXT NOT NULL DEFAULT '',
   ciudad TEXT NOT NULL DEFAULT 'Madrid',
   telefono TEXT NOT NULL DEFAULT '',
+  info_adicional TEXT NOT NULL DEFAULT '',
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+-- Bases de datos creadas antes de existir el campo libre del cliente
+ALTER TABLE public.clientes
+  ADD COLUMN IF NOT EXISTS info_adicional TEXT NOT NULL DEFAULT '';
 
 CREATE INDEX IF NOT EXISTS idx_clientes_user_id ON public.clientes(user_id);
 CREATE INDEX IF NOT EXISTS idx_clientes_nombre ON public.clientes(nombre);

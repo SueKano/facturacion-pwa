@@ -48,6 +48,7 @@ export const ClientsScreen: React.FC<ClientsScreenProps> = ({
       codigo_postal: '',
       ciudad: 'Madrid',
       telefono: '',
+      info_adicional: '',
       created_at: now,
       updated_at: now
     });
@@ -91,6 +92,7 @@ export const ClientsScreen: React.FC<ClientsScreenProps> = ({
       codigo_postal: (editingCliente.codigo_postal || '').trim(),
       ciudad: (editingCliente.ciudad || '').trim(),
       telefono: normalizeSpanishPhone(editingCliente.telefono || ''),
+      info_adicional: (editingCliente.info_adicional || '').trim(),
       updated_at: new Date().toISOString()
     };
 
@@ -259,7 +261,7 @@ export const ClientsScreen: React.FC<ClientsScreenProps> = ({
                   )}
                 </div>
 
-                <div>
+                <div className="sm:col-span-2">
                   <label className="mb-1 block text-base font-semibold text-slate-700">
                     Dirección (Calle y número)
                   </label>
@@ -277,7 +279,7 @@ export const ClientsScreen: React.FC<ClientsScreenProps> = ({
                   />
                 </div>
 
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div className="grid grid-cols-2 gap-4 sm:col-span-2">
                   <div>
                     <label className="mb-1 block text-base font-semibold text-slate-700">
                       Código Postal
@@ -315,6 +317,24 @@ export const ClientsScreen: React.FC<ClientsScreenProps> = ({
                       className="min-h-[50px] w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-lg"
                     />
                   </div>
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label className="mb-1 block text-base font-semibold text-slate-700">
+                    Información adicional
+                  </label>
+                  <input
+                    type="text"
+                    value={editingCliente.info_adicional || ''}
+                    onChange={(e) =>
+                      setEditingCliente({
+                        ...editingCliente,
+                        info_adicional: e.target.value
+                      })
+                    }
+                    placeholder="Administrador, persona de contacto, portal, referencia..."
+                    className="min-h-[50px] w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-lg"
+                  />
                 </div>
               </div>
 
@@ -401,6 +421,11 @@ export const ClientsScreen: React.FC<ClientsScreenProps> = ({
                             .filter(Boolean)
                             .join(' · ')}
                         </p>
+                        {cli.info_adicional?.trim() && (
+                          <p className="text-sm text-slate-500">
+                            {cli.info_adicional}
+                          </p>
+                        )}
                       </div>
 
                       <div className="flex flex-wrap gap-2.5">

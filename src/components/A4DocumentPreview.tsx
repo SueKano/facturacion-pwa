@@ -240,10 +240,19 @@ export const A4DocumentPreview: React.FC<A4DocumentPreviewProps> = ({
                       {cliente.cif && <span>CIF/NIF: {cliente.cif}</span>}
                       {cliente.telefono && <span>Tel.: {cliente.telefono}</span>}
                     </div>
-                    {(cliente.direccion || cpCiudad) && (
+                    {cliente.direccion && (
                       <p className="text-sm text-slate-700">
-                        Dirección:{' '}
-                        {[cliente.direccion, cpCiudad].filter(Boolean).join(' - ')}
+                        Dirección: {cliente.direccion}
+                      </p>
+                    )}
+                    {cpCiudad && (
+                      <p className="text-sm text-slate-700 tabular-nums">
+                        {cpCiudad}
+                      </p>
+                    )}
+                    {cliente.info_adicional?.trim() && (
+                      <p className="text-sm text-slate-700 whitespace-pre-line">
+                        {cliente.info_adicional}
                       </p>
                     )}
                   </div>

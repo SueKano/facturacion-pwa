@@ -180,7 +180,8 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
         direccion: cli.direccion,
         codigo_postal: cli.codigo_postal,
         ciudad: cli.ciudad,
-        telefono: cli.telefono
+        telefono: cli.telefono,
+        info_adicional: cli.info_adicional || ''
       },
       ubicacion_obra: documento.ubicacion_obra || fullUbicacion
     });
@@ -231,7 +232,9 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
         (matchedAgendaCliente.codigo_postal || '').trim() ||
       (snap.ciudad || '').trim() !== (matchedAgendaCliente.ciudad || '').trim() ||
       normalizeSpanishPhone(snap.telefono || '') !==
-        normalizeSpanishPhone(matchedAgendaCliente.telefono || '')
+        normalizeSpanishPhone(matchedAgendaCliente.telefono || '') ||
+      (snap.info_adicional || '').trim() !==
+        (matchedAgendaCliente.info_adicional || '').trim()
     : false;
 
   // Guardar o actualizar los datos actuales del cliente en la agenda reutilizable
@@ -249,6 +252,7 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
       codigo_postal: (snap.codigo_postal || '').trim(),
       ciudad: (snap.ciudad || '').trim(),
       telefono: normalizeSpanishPhone(snap.telefono || ''),
+      info_adicional: (snap.info_adicional || '').trim(),
       created_at: existing ? existing.created_at : now,
       updated_at: now
     };
@@ -714,7 +718,7 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
                 )}
               </div>
 
-              <div>
+              <div className="sm:col-span-2">
                 <label className="mb-1 block text-base font-semibold text-slate-700">
                   Dirección fiscal
                 </label>
@@ -727,7 +731,7 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
                 />
               </div>
 
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div className="grid grid-cols-2 gap-4 sm:col-span-2">
                 <div>
                   <label className="mb-1 block text-base font-semibold text-slate-700">
                     Código Postal
@@ -770,6 +774,21 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
                     updateDocWithTotals({ ubicacion_obra: e.target.value })
                   }
                   placeholder="Dirección donde se realizan los trabajos"
+                  className="min-h-[50px] w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-lg font-medium text-slate-900"
+                />
+              </div>
+
+              <div className="sm:col-span-2">
+                <label className="mb-1 block text-base font-semibold text-slate-700">
+                  Información adicional del cliente
+                </label>
+                <input
+                  type="text"
+                  value={documento.cliente_snapshot.info_adicional || ''}
+                  onChange={(e) =>
+                    handleClientFieldChange('info_adicional', e.target.value)
+                  }
+                  placeholder="Administrador, persona de contacto, portal, referencia..."
                   className="min-h-[50px] w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-lg font-medium text-slate-900"
                 />
               </div>
