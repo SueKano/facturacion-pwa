@@ -98,84 +98,151 @@ export function createInstalvertPdf(documento: Documento, perfil: PerfilEmpresa)
   const contentWidth = pageWidth - margin * 2;
   const isFactura = documento.tipo === 'factura';
 
-  let y = 15;
-
   // =========================================================================
-  // 1. CABECERA: Logo a la izquierda + Bloque de datos fiscales a la derecha
+  // 1. CABECERA REUTILIZABLE (Logo + Datos fiscales + Línea divisoria)
+  //    Se dibuja en la primera página y en cada nueva página generada.
   // =========================================================================
-  const logoSize = 24;
-  let logoRendered = false;
+  // El logo propio conserva sus proporciones: hasta 34 mm de alto y 70 mm de ancho
+  const LOGO_MAX_HEIGHT = 34;
+  const LOGO_MAX_WIDTH = 70;
+  let customLogo: { dataUrl: string; format: string; width: number; height: number } | null =
+    null;
   if (perfil.logo_data_url && perfil.logo_data_url.startsWith('data:image/')) {
     try {
       const format = perfil.logo_data_url.includes('image/png') ? 'PNG' : 'JPEG';
-      pdf.addImage(perfil.logo_data_url, format, margin, y, logoSize, logoSize);
-      logoRendered = true;
-    } catch {
-      logoRendered = false;
+      const props = pdf.getImageProperties(perfil.logo_data_url);
+      const ratio = props.width > 0 && props.height > 0 ? props.width / props.height : 1;
+      let width = LOGO_MAX_HEIGHT * ratio;
+      let height = LOGO_MAX_HEIGHT;
+      if (width > LOGO_MAX_WIDTH) {
+        width = LOGO_MAX_WIDTH;
+        height = width / ratio;
+      }
+      customLogo = { dataUrl: perfil.logo_data_url, format, width, height };
+    } catch (error) {
+      console.warn('[PDF] No se pudo leer el logo; se usa el logo por defecto.', error);
+      customLogo = null;
     }
   }
-  if (!logoRendered) {
-    drawDefaultInstalvertLogo(pdf, margin, y, logoSize);
-  }
 
-  const rightX = pageWidth - margin;
-  // El nombre nunca puede invadir el logo
-  const headerTextMaxWidth = rightX - (margin + logoSize + 6);
-  // Nombre comercial en grande y razón social debajo; sin nombre comercial, solo la razón social
-  const nombreComercial = perfil.nombre_comercial?.trim() || '';
-  pdf.setTextColor(27, 94, 145);
-  pdf.setFont('helvetica', 'bold');
-  const nombreCabecera = fitTextToWidth(
-    pdf,
-    nombreComercial || perfil.nombre_empresa || 'Empresa',
-    headerTextMaxWidth,
-    12,
-    9
-  );
-  pdf.text(nombreCabecera.lines, rightX, y + 4.5, {
-    align: 'right',
-    lineHeightFactor: LINE_HEIGHT_FACTOR
-  });
-  // Si el nombre ocupa más de una línea, el resto de datos baja lo mismo
-  let headerShift =
-    (nombreCabecera.lines.length - 1) * nombreCabecera.lineHeight;
+  const drawPageHeader = (): number => {
+    const startY = 14;
+    const logoWidth = customLogo ? customLogo.width : LOGO_MAX_HEIGHT;
+    const logoHeight = customLogo ? customLogo.height : LOGO_MAX_HEIGHT;
 
-  if (nombreComercial && perfil.nombre_empresa) {
-    pdf.setTextColor(51, 65, 85);
+    const rightX = pageWidth - margin;
+    // El nombre nunca puede invadir el logo
+    const headerTextMaxWidth = rightX - (margin + logoWidth + 6);
+    const nombreComercial = perfil.nombre_comercial?.trim() || '';
+
+    // Precalcular alturas para centrar verticalmente el texto respecto al logo si es más bajo
     pdf.setFont('helvetica', 'bold');
-    const razonSocial = fitTextToWidth(
+    const nombreCabecera = fitTextToWidth(
       pdf,
-      perfil.nombre_empresa,
+      nombreComercial || perfil.nombre_empresa || 'Empresa',
       headerTextMaxWidth,
-      9,
-      7.5
+      12,
+      9
     );
-    pdf.text(razonSocial.lines, rightX, y + headerShift + 9.3, {
+    const nombreFontSize = pdf.getFontSize();
+
+    let headerShift =
+      (nombreCabecera.lines.length - 1) * nombreCabecera.lineHeight;
+
+    let razonSocial: { lines: string[]; lineHeight: number } | null = null;
+    let razonFontSize = 9;
+    if (nombreComercial && perfil.nombre_empresa) {
+      pdf.setFont('helvetica', 'bold');
+      razonSocial = fitTextToWidth(
+        pdf,
+        perfil.nombre_empresa,
+        headerTextMaxWidth,
+        9,
+        7.5
+      );
+      razonFontSize = pdf.getFontSize();
+      headerShift += 4.8 + (razonSocial.lines.length - 1) * razonSocial.lineHeight;
+    }
+
+    const textBlockHeight = 25 + headerShift;
+    // Logo y datos fiscales centrados entre sí, sea cual sea el más alto
+    const textOffsetY = Math.max(0, (logoHeight - textBlockHeight) / 2);
+    const textStartY = startY + textOffsetY;
+    const logoY = startY + Math.max(0, (textBlockHeight - logoHeight) / 2);
+
+    let logoRendered = false;
+    if (customLogo) {
+      try {
+        pdf.addImage(
+          customLogo.dataUrl,
+          customLogo.format,
+          margin,
+          logoY,
+          customLogo.width,
+          customLogo.height
+        );
+        logoRendered = true;
+      } catch (error) {
+        console.warn('[PDF] No se pudo dibujar el logo; se usa el logo por defecto.', error);
+      }
+    }
+    if (!logoRendered) {
+      drawDefaultInstalvertLogo(pdf, margin, logoY, LOGO_MAX_HEIGHT);
+    }
+
+    pdf.setTextColor(27, 94, 145);
+    pdf.setFont('helvetica', 'bold');
+    pdf.setFontSize(nombreFontSize);
+    pdf.text(nombreCabecera.lines, rightX, textStartY + 4.5, {
       align: 'right',
       lineHeightFactor: LINE_HEIGHT_FACTOR
     });
-    headerShift += 4.8 + (razonSocial.lines.length - 1) * razonSocial.lineHeight;
-  }
 
-  pdf.setTextColor(15, 23, 42);
-  pdf.setFont('helvetica', 'bold');
-  pdf.setFontSize(9.5);
-  pdf.text(`CIF: ${perfil.cif}`, rightX, y + headerShift + 9.8, { align: 'right' });
+    let currentShift =
+      (nombreCabecera.lines.length - 1) * nombreCabecera.lineHeight;
 
-  pdf.setFont('helvetica', 'normal');
-  pdf.setFontSize(8.8);
-  pdf.setTextColor(51, 65, 85);
-  pdf.text(perfil.direccion, rightX, y + headerShift + 14.5, { align: 'right' });
-  pdf.text(`Tel.: ${perfil.telefonos}`, rightX, y + headerShift + 19, { align: 'right' });
-  pdf.text(`Email: ${perfil.email}`, rightX, y + headerShift + 23.5, { align: 'right' });
+    if (razonSocial) {
+      pdf.setTextColor(51, 65, 85);
+      pdf.setFont('helvetica', 'bold');
+      pdf.setFontSize(razonFontSize);
+      pdf.text(razonSocial.lines, rightX, textStartY + currentShift + 9.3, {
+        align: 'right',
+        lineHeightFactor: LINE_HEIGHT_FACTOR
+      });
+      currentShift += 4.8 + (razonSocial.lines.length - 1) * razonSocial.lineHeight;
+    }
 
-  y += 28.5 + headerShift;
+    pdf.setTextColor(15, 23, 42);
+    pdf.setFont('helvetica', 'bold');
+    pdf.setFontSize(9.5);
+    pdf.text(`CIF: ${perfil.cif}`, rightX, textStartY + currentShift + 9.8, {
+      align: 'right'
+    });
 
-  // Línea divisoria sobria
-  pdf.setDrawColor(27, 94, 145);
-  pdf.setLineWidth(0.6);
-  pdf.line(margin, y, pageWidth - margin, y);
-  y += 4.5;
+    pdf.setFont('helvetica', 'normal');
+    pdf.setFontSize(8.8);
+    pdf.setTextColor(51, 65, 85);
+    pdf.text(perfil.direccion, rightX, textStartY + currentShift + 14.5, {
+      align: 'right'
+    });
+    pdf.text(`Tel.: ${perfil.telefonos}`, rightX, textStartY + currentShift + 19, {
+      align: 'right'
+    });
+    pdf.text(`Email: ${perfil.email}`, rightX, textStartY + currentShift + 23.5, {
+      align: 'right'
+    });
+
+    const dividerY = startY + Math.max(logoHeight + 2.5, textBlockHeight + 3);
+
+    // Línea divisoria sobria
+    pdf.setDrawColor(27, 94, 145);
+    pdf.setLineWidth(0.6);
+    pdf.line(margin, dividerY, pageWidth - margin, dividerY);
+
+    return dividerY + 4.5;
+  };
+
+  let y = drawPageHeader();
 
   // =========================================================================
   // 2. METADATOS Y CLIENTE (Cajas rectas de factura formal)
@@ -345,6 +412,12 @@ export function createInstalvertPdf(documento: Documento, perfil: PerfilEmpresa)
     return topY + 7.5;
   };
 
+  const startNewPage = (withTableHeader: boolean): number => {
+    pdf.addPage();
+    const nextY = drawPageHeader();
+    return withTableHeader ? drawTableHeader(nextY) : nextY;
+  };
+
   y = drawTableHeader(y);
 
   const descMaxWidth = hasAnyDiscount ? contentWidth - 89 : contentWidth - 76;
@@ -368,10 +441,8 @@ export function createInstalvertPdf(documento: Documento, perfil: PerfilEmpresa)
     const cantBlockHeight = cantLines.length * 4.3 + 4.5;
     const rowHeight = Math.max(10, textBlockHeight, cantBlockHeight);
 
-    if (y + rowHeight > pageHeight - 72) {
-      pdf.addPage();
-      y = 16;
-      y = drawTableHeader(y);
+    if (y + rowHeight > pageHeight - 25) {
+      y = startNewPage(true);
     }
 
     pdf.setDrawColor(180, 190, 205);
@@ -409,12 +480,15 @@ export function createInstalvertPdf(documento: Documento, perfil: PerfilEmpresa)
     y += rowHeight;
   });
 
-  if (documento.notas?.trim()) {
-    const noteLines = pdf.splitTextToSize(documento.notas.trim(), contentWidth - 7) as string[];
+  const drawNoteBox = (noteText: string | undefined) => {
+    const clean = noteText?.trim();
+    if (!clean) return;
+    pdf.setFont('helvetica', 'normal');
+    pdf.setFontSize(8.4);
+    const noteLines = pdf.splitTextToSize(clean, contentWidth - 7) as string[];
     const noteBoxH = noteLines.length * 4.2 + 5;
-    if (y + noteBoxH > pageHeight - 65) {
-      pdf.addPage();
-      y = 18;
+    if (y + noteBoxH > pageHeight - 25) {
+      y = startNewPage(false);
     }
     y += 2.5;
     pdf.setFillColor(248, 250, 252);
@@ -425,14 +499,15 @@ export function createInstalvertPdf(documento: Documento, perfil: PerfilEmpresa)
     pdf.setFontSize(8.4);
     pdf.text(noteLines, margin + 3.5, y + 4.4);
     y += noteBoxH;
-  }
+  };
+
+  drawNoteBox(documento.notas);
 
   // =========================================================================
   // 4. TOTALES, GARANTÍA, IBAN Y FIRMA
   // =========================================================================
   if (y > pageHeight - 68) {
-    pdf.addPage();
-    y = 20;
+    y = startNewPage(false);
   } else {
     y += 5;
   }

@@ -95,6 +95,47 @@ export const A4DocumentPreview: React.FC<A4DocumentPreviewProps> = ({
     (partida) => (partida.descuento_porcentaje ?? 0) > 0
   );
 
+  const renderCompanyHeader = () => (
+    <div className="flex flex-row items-center justify-between gap-6 border-b-2 border-[#1B5E91] pb-5">
+      {/* Mismo tamaño que en el PDF: 34 mm de alto como máximo y 70 mm de ancho, sin deformar */}
+      {perfil.logo_data_url ? (
+        <img
+          src={perfil.logo_data_url}
+          alt="Logo empresa"
+          className="h-32 w-auto max-w-[265px] shrink-0 object-contain"
+        />
+      ) : (
+        <img
+          src="/logo-instalvert.svg"
+          alt="Logo empresa"
+          className="h-32 w-32 shrink-0 rounded-md"
+        />
+      )}
+
+      <div className="text-right space-y-0.5">
+        {/* Nombre comercial en grande y razón social debajo (si hay nombre comercial) */}
+        <h1 className="text-xl font-bold text-[#1B5E91]">
+          {perfil.nombre_comercial?.trim() ||
+            perfil.nombre_empresa ||
+            'Nombre de tu empresa (configurar en Ajustes)'}
+        </h1>
+        {perfil.nombre_comercial?.trim() && perfil.nombre_empresa && (
+          <p className="text-sm font-bold text-slate-700">
+            {perfil.nombre_empresa}
+          </p>
+        )}
+        <p className="text-base font-bold text-slate-900 tabular-nums">
+          CIF: {perfil.cif}
+        </p>
+        <p className="text-sm text-slate-700">{perfil.direccion}</p>
+        <p className="text-sm text-slate-700 tabular-nums">
+          Tel.: {perfil.telefonos}
+        </p>
+        <p className="text-sm text-slate-700">Email: {perfil.email}</p>
+      </div>
+    </div>
+  );
+
   return (
     <div className="space-y-5 pb-28">
       {/* Barra superior: Descargar PDF e Imprimir */}
@@ -182,35 +223,7 @@ export const A4DocumentPreview: React.FC<A4DocumentPreviewProps> = ({
               {/* BLOQUE SUPERIOR Y CUERPO DE LA FACTURA / PRESUPUESTO */}
               <div>
                 {/* 1. CABECERA */}
-                <div className="flex flex-row items-start justify-between gap-6 border-b-2 border-[#1B5E91] pb-5">
-                  <img
-                    src={perfil.logo_data_url || '/logo-instalvert.svg'}
-                    alt="Logo empresa"
-                    className="h-20 w-20 shrink-0 rounded-md border border-slate-200 bg-[#1B5E91] object-contain"
-                  />
-
-                  <div className="text-right space-y-0.5">
-                    {/* Nombre comercial en grande y razón social debajo (si hay nombre comercial) */}
-                    <h1 className="text-xl font-bold text-[#1B5E91]">
-                      {perfil.nombre_comercial?.trim() ||
-                        perfil.nombre_empresa ||
-                        'Nombre de tu empresa (configurar en Ajustes)'}
-                    </h1>
-                    {perfil.nombre_comercial?.trim() && perfil.nombre_empresa && (
-                      <p className="text-sm font-bold text-slate-700">
-                        {perfil.nombre_empresa}
-                      </p>
-                    )}
-                    <p className="text-base font-bold text-slate-900 tabular-nums">
-                      CIF: {perfil.cif}
-                    </p>
-                    <p className="text-sm text-slate-700">{perfil.direccion}</p>
-                    <p className="text-sm text-slate-700 tabular-nums">
-                      Tel.: {perfil.telefonos}
-                    </p>
-                    <p className="text-sm text-slate-700">Email: {perfil.email}</p>
-                  </div>
-                </div>
+                {renderCompanyHeader()}
 
                 {/* 2. METADATOS Y CLIENTE */}
                 <div className="mt-4 flex flex-row items-center justify-between gap-4 border border-slate-400 bg-slate-50 px-3.5 py-2.5">

@@ -183,11 +183,20 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
           </div>
 
           <div className="mt-4 flex flex-col items-center gap-5 sm:flex-row">
-            <img
-              src={formData.logo_data_url || '/logo-instalvert.svg'}
-              alt="Logo Instalvert"
-              className="h-20 w-20 shrink-0 rounded-lg border border-slate-200 bg-[#1B5E91] object-contain"
-            />
+            {/* Sin deformar ni recortar, como sale en el PDF */}
+            {formData.logo_data_url ? (
+              <img
+                src={formData.logo_data_url}
+                alt="Logo de la empresa"
+                className="h-20 w-auto max-w-[200px] shrink-0 object-contain"
+              />
+            ) : (
+              <img
+                src="/logo-instalvert.svg"
+                alt="Logo de la empresa"
+                className="h-20 w-20 shrink-0 rounded-lg"
+              />
+            )}
 
             {isUnlocked ? (
               <div className="flex flex-wrap gap-2.5">
