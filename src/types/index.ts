@@ -51,6 +51,8 @@ export interface ClienteSnapshot {
 
 export interface PartidaTrabajo {
   id: string;
+  /** 'capitulo' marca una cabecera de capítulo; si se omite o es 'trabajo', es una partida normal */
+  tipo?: 'trabajo' | 'capitulo';
   titulo: string;
   descripcion: string;
   cantidad: number;
@@ -104,6 +106,7 @@ export type DeleteTargetType =
   | 'documento'
   | 'cliente'
   | 'partida'
+  | 'capitulo'
   | 'trabajo_frecuente';
 
 export interface ConfirmDeleteRequest {

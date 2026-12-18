@@ -281,6 +281,127 @@ export function getTodayISO(): string {
 }
 
 /**
+ * Devuelve true si la entrada del array `partidas` representa una cabecera de capítulo.
+ */
+export function isCapituloPartida(
+  partida: Pick<PartidaTrabajo, 'tipo'> | undefined | null
+): boolean {
+  return partida?.tipo === 'capitulo';
+}
+
+/**
+ * Devuelve true si el documento contiene al menos un capítulo.
+ */
+export function hasAnyCapitulo(partidas: PartidaTrabajo[]): boolean {
+  return partidas.some((partida) => isCapituloPartida(partida));
+}
+
+/**
+ * Formatea un número de capítulo con dos dígitos (ej. 1 -> "01", 12 -> "12").
+ */
+export function formatChapterNumber(num: number): string {
+  return String(Math.max(1, num)).padStart(2, '0');
+}
+
+/**
+ * Formatea el código jerárquico de una partida dentro de un capítulo (ej. "01.01").
+ */
+export function formatPartidaCode(chapterNum: number, itemNum: number): string {
+  return `${formatChapterNumber(chapterNum)}.${String(Math.max(1, itemNum)).padStart(2, '0')}`;
+}
+
+export interface PartidaConMeta {
+  partida: PartidaTrabajo;
+  flatIndex: number;
+  /** Código jerárquico (ej. "01.01") cuando pertenece a un capítulo */
+  codigo?: string;
+  /** Posición 1-based dentro de su grupo */
+  numeroEnGrupo: number;
+}
+
+export interface BloquePartidas {
+  /** null para trabajos sueltos anteriores al primer capítulo o en documentos sin capítulos */
+  capitulo: PartidaTrabajo | null;
+  capituloFlatIndex: number | null;
+  /** Número de capítulo 1-based si capitulo !== null */
+  numeroCapitulo: number | null;
+  /** Código de capítulo formateado (ej. "01") si capitulo !== null */
+  codigoCapitulo: string | null;
+  trabajos: PartidaConMeta[];
+  subtotal: number;
+}
+
+/**
+ * Partidas tal como salen en el PDF y en la vista previa: sin los capítulos que
+ * todavía no tienen ningún trabajo (así no aparece un "TOTAL CAPÍTULO ... 0,00 €").
+ */
+export function getPartidasParaImprimir(
+  partidas: PartidaTrabajo[]
+): PartidaTrabajo[] {
+  return partidas.filter((partida, idx) => {
+    if (!isCapituloPartida(partida)) return true;
+    const siguiente = partidas[idx + 1];
+    return Boolean(siguiente) && !isCapituloPartida(siguiente);
+  });
+}
+
+/**
+ * Agrupa la lista plana de partidas en bloques de capítulo (más un bloque inicial
+ * sin capítulo si hubiera trabajos sueltos antes del primer capítulo).
+ */
+export function groupPartidasByCapitulo(
+  partidas: PartidaTrabajo[]
+): BloquePartidas[] {
+  const bloques: BloquePartidas[] = [];
+  let currentBlock: BloquePartidas | null = null;
+  let chapterCounter = 0;
+
+  partidas.forEach((partida, flatIndex) => {
+    if (isCapituloPartida(partida)) {
+      chapterCounter += 1;
+      currentBlock = {
+        capitulo: partida,
+        capituloFlatIndex: flatIndex,
+        numeroCapitulo: chapterCounter,
+        codigoCapitulo: formatChapterNumber(chapterCounter),
+        trabajos: [],
+        subtotal: 0
+      };
+      bloques.push(currentBlock);
+      return;
+    }
+
+    if (!currentBlock) {
+      currentBlock = {
+        capitulo: null,
+        capituloFlatIndex: null,
+        numeroCapitulo: null,
+        codigoCapitulo: null,
+        trabajos: [],
+        subtotal: 0
+      };
+      bloques.push(currentBlock);
+    }
+
+    const numeroEnGrupo = currentBlock.trabajos.length + 1;
+    currentBlock.trabajos.push({
+      partida,
+      flatIndex,
+      codigo:
+        currentBlock.numeroCapitulo !== null
+          ? formatPartidaCode(currentBlock.numeroCapitulo, numeroEnGrupo)
+          : undefined,
+      numeroEnGrupo
+    });
+    currentBlock.subtotal = round2(
+      currentBlock.subtotal + (Number(partida.subtotal) || 0)
+    );
+  });
+
+  return bloques;
+}
+
+/**
  * Recalcula todas las partidas, base imponible, IVA y total de un documento
  */
 export function calculateDocumentTotals(
@@ -293,6 +414,17 @@ export function calculateDocumentTotals(
   total: number;
 } {
   const partidasActualizadas = partidas.map((partida) => {
+    if (isCapituloPartida(partida)) {
+      return {
+        ...partida,
+        tipo: 'capitulo' as const,
+        cantidad: 0,
+        precio_unitario: 0,
+        descuento_porcentaje: 0,
+        subtotal: 0
+      };
+    }
+
     const cantidad = round2(partida.cantidad >= 0 ? partida.cantidad : 0);
     const precio_unitario = round2(
       partida.precio_unitario >= 0 ? partida.precio_unitario : 0
@@ -315,7 +447,10 @@ export function calculateDocumentTotals(
   });
 
   const base_imponible = round2(
-    partidasActualizadas.reduce((acc, item) => acc + item.subtotal, 0)
+    partidasActualizadas.reduce(
+      (acc, item) => acc + (isCapituloPartida(item) ? 0 : item.subtotal),
+      0
+    )
   );
   const iva_importe = round2(base_imponible * (ivaPorcentaje / 100));
   const total = round2(base_imponible + iva_importe);

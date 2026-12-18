@@ -1121,14 +1121,38 @@ export const App: React.FC = () => {
 
   const requestDeletePartida = (
     partida: PartidaTrabajo,
-    index: number,
+    label: string,
     onConfirmRun: () => void
   ) => {
     setDeleteModal({
       targetType: 'partida',
-      subtitle: `Trabajo ${index + 1}: ${
-        partida.titulo?.trim() || 'Sin título'
-      }`,
+      subtitle: `${label}: ${partida.titulo?.trim() || 'Sin título'}`,
+      onConfirm: () => {
+        onConfirmRun();
+        setDeleteModal(null);
+      }
+    });
+  };
+
+  const requestDeleteCapitulo = (
+    codigoCapitulo: string,
+    tituloCapitulo: string,
+    trabajosCount: number,
+    onConfirmRun: () => void
+  ) => {
+    const titlePart = tituloCapitulo.trim()
+      ? ` — ${tituloCapitulo.trim().toUpperCase()}`
+      : '';
+    const trabajosPart =
+      trabajosCount === 0
+        ? 'Sin trabajos dentro'
+        : trabajosCount === 1
+          ? 'Se borrará también 1 trabajo incluido'
+          : `Se borrarán también los ${trabajosCount} trabajos incluidos`;
+
+    setDeleteModal({
+      targetType: 'capitulo',
+      subtitle: `CAPÍTULO ${codigoCapitulo}${titlePart} · ${trabajosPart}`,
       onConfirm: () => {
         onConfirmRun();
         setDeleteModal(null);
@@ -1230,6 +1254,7 @@ export const App: React.FC = () => {
           onRequestDeleteTrabajoFrecuente={requestDeleteTrabajoFrecuente}
           onRequestDeleteDocumento={requestDeleteDocumento}
           onRequestDeletePartida={requestDeletePartida}
+          onRequestDeleteCapitulo={requestDeleteCapitulo}
         />
       )}
 

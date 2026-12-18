@@ -9,6 +9,8 @@ import {
   TrabajoFrecuente
 } from '../types';
 import {
+  type BloquePartidas,
+  type PartidaConMeta,
   calculateDocumentTotals,
   calculateLineSubtotal,
   findSameNumberDocs,
@@ -16,6 +18,9 @@ import {
   formatDateES,
   formatDiscountES,
   formatEditableDecimal,
+  groupPartidasByCapitulo,
+  hasAnyCapitulo,
+  isCapituloPartida,
   normalizeSpanishPhone,
   normalizeSpanishTaxId,
   parseDecimalInput,
@@ -47,7 +52,13 @@ interface DocumentViewProps {
   onRequestDeleteDocumento: (doc: Documento) => void;
   onRequestDeletePartida: (
     partida: PartidaTrabajo,
-    index: number,
+    label: string,
+    onConfirmRun: () => void
+  ) => void;
+  onRequestDeleteCapitulo: (
+    codigoCapitulo: string,
+    tituloCapitulo: string,
+    trabajosCount: number,
     onConfirmRun: () => void
   ) => void;
 }
@@ -69,7 +80,8 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
   onRememberTrabajoFrecuente,
   onRequestDeleteTrabajoFrecuente,
   onRequestDeleteDocumento,
-  onRequestDeletePartida
+  onRequestDeletePartida,
+  onRequestDeleteCapitulo
 }) => {
   const [showClientPicker, setShowClientPicker] = useState(false);
   const [clientSearch, setClientSearch] = useState('');
@@ -365,17 +377,73 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
     updateDocWithTotals({}, next);
   };
 
+  const createBlankPartida = (): PartidaTrabajo => ({
+    id: generateUUID(),
+    tipo: 'trabajo',
+    titulo: '',
+    descripcion: '',
+    cantidad: 1,
+    precio_unitario: 0,
+    subtotal: 0
+  });
+
+  const createBlankCapitulo = (): PartidaTrabajo => ({
+    id: generateUUID(),
+    tipo: 'capitulo',
+    titulo: '',
+    descripcion: '',
+    cantidad: 0,
+    precio_unitario: 0,
+    subtotal: 0
+  });
+
   const handleAddBlankPartida = () => {
     if (!documento) return;
-    const nueva: PartidaTrabajo = {
-      id: generateUUID(),
-      titulo: '',
-      descripcion: '',
-      cantidad: 1,
-      precio_unitario: 0,
-      subtotal: 0
-    };
-    updateDocWithTotals({}, [...documento.partidas, nueva]);
+    const firstChapterIdx = documento.partidas.findIndex((p) =>
+      isCapituloPartida(p)
+    );
+    const nueva = createBlankPartida();
+    if (firstChapterIdx === -1) {
+      updateDocWithTotals({}, [...documento.partidas, nueva]);
+      return;
+    }
+    const next = [
+      ...documento.partidas.slice(0, firstChapterIdx),
+      nueva,
+      ...documento.partidas.slice(firstChapterIdx)
+    ];
+    updateDocWithTotals({}, next);
+  };
+
+  const handleAddCapitulo = () => {
+    if (!documento) return;
+    const nuevoCapitulo = createBlankCapitulo();
+
+    // Primer capítulo: los trabajos que ya había pasan a formar el Capítulo 01
+    if (!hasAnyCapitulo(documento.partidas)) {
+      updateDocWithTotals({}, [nuevoCapitulo, ...documento.partidas]);
+      return;
+    }
+
+    updateDocWithTotals({}, [
+      ...documento.partidas,
+      nuevoCapitulo,
+      createBlankPartida()
+    ]);
+  };
+
+  const handleAddPartidaToCapitulo = (bloque: BloquePartidas) => {
+    if (!documento || bloque.capituloFlatIndex === null) return;
+    const insertIndex =
+      bloque.trabajos.length > 0
+        ? bloque.trabajos[bloque.trabajos.length - 1].flatIndex + 1
+        : bloque.capituloFlatIndex + 1;
+    const next = [
+      ...documento.partidas.slice(0, insertIndex),
+      createBlankPartida(),
+      ...documento.partidas.slice(insertIndex)
+    ];
+    updateDocWithTotals({}, next);
   };
 
   const handlePickTrabajoFrecuente = (trabajo: TrabajoFrecuente) => {
@@ -405,36 +473,366 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
     setFrequentSearch('');
   };
 
-  const handleMovePartida = (index: number, direction: 'up' | 'down') => {
-    if (!documento) return;
-    const targetIndex = direction === 'up' ? index - 1 : index + 1;
-    if (targetIndex < 0 || targetIndex >= documento.partidas.length) return;
+  // Un trabajo se mueve de uno en uno; en el borde de su capítulo pasa al capítulo de al lado
+  const canMovePartida = (flatIndex: number, direction: 'up' | 'down'): boolean => {
+    if (!documento) return false;
+    const target = direction === 'up' ? flatIndex - 1 : flatIndex + 1;
+    if (target < 0 || target >= documento.partidas.length) return false;
+    // El primer trabajo del primer capítulo no se saca fuera de todos los capítulos
+    if (direction === 'up' && target === 0 && isCapituloPartida(documento.partidas[0])) {
+      return false;
+    }
+    return true;
+  };
+
+  const handleMovePartida = (flatIndex: number, direction: 'up' | 'down') => {
+    if (!documento || !canMovePartida(flatIndex, direction)) return;
+    const target = direction === 'up' ? flatIndex - 1 : flatIndex + 1;
     const next = [...documento.partidas];
-    const temp = next[index];
-    next[index] = next[targetIndex];
-    next[targetIndex] = temp;
+    const temp = next[flatIndex];
+    next[flatIndex] = next[target];
+    next[target] = temp;
     updateDocWithTotals({}, next);
   };
 
-  const handleDeletePartidaClick = (partida: PartidaTrabajo, index: number) => {
+  const bloquesPartidas = documento
+    ? groupPartidasByCapitulo(documento.partidas)
+    : [];
+  const docHasCapitulos = bloquesPartidas.some((b) => b.capitulo !== null);
+  const capitulosCount = bloquesPartidas.filter((b) => b.capitulo !== null).length;
+  const trabajosCount = bloquesPartidas.reduce(
+    (acc, b) => acc + b.trabajos.length,
+    0
+  );
+  const firstCapituloBlockIndex = bloquesPartidas.findIndex(
+    (b) => b.capitulo !== null
+  );
+
+  const handleMoveCapitulo = (blockIndex: number, direction: 'up' | 'down') => {
     if (!documento) return;
-    onRequestDeletePartida(partida, index, () => {
-      const remaining = documento.partidas.filter((_, idx) => idx !== index);
+    const bloques = bloquesPartidas;
+    const targetBlockIndex = direction === 'up' ? blockIndex - 1 : blockIndex + 1;
+    if (targetBlockIndex < 0 || targetBlockIndex >= bloques.length) return;
+    if (!bloques[blockIndex].capitulo || !bloques[targetBlockIndex].capitulo) return;
+
+    const reorderedBlocks = [...bloques];
+    const temp = reorderedBlocks[blockIndex];
+    reorderedBlocks[blockIndex] = reorderedBlocks[targetBlockIndex];
+    reorderedBlocks[targetBlockIndex] = temp;
+
+    const flattened: PartidaTrabajo[] = [];
+    for (const b of reorderedBlocks) {
+      if (b.capitulo) flattened.push(b.capitulo);
+      for (const item of b.trabajos) {
+        flattened.push(item.partida);
+      }
+    }
+    updateDocWithTotals({}, flattened);
+  };
+
+  const handleDeletePartidaClick = (
+    partida: PartidaTrabajo,
+    flatIndex: number,
+    label: string
+  ) => {
+    if (!documento) return;
+    onRequestDeletePartida(partida, label, () => {
+      const remaining = documento.partidas.filter((_, idx) => idx !== flatIndex);
       const finalPartidas =
-        remaining.length > 0
-          ? remaining
-          : [
-              {
-                id: generateUUID(),
-                titulo: '',
-                descripcion: '',
-                cantidad: 1,
-                precio_unitario: 0,
-                subtotal: 0
-              }
-            ];
+        remaining.length > 0 ? remaining : [createBlankPartida()];
       updateDocWithTotals({}, finalPartidas);
     });
+  };
+
+  const handleDeleteCapituloClick = (bloque: BloquePartidas) => {
+    if (!documento || !bloque.capitulo || !bloque.codigoCapitulo) return;
+    const idsToRemove = new Set<string>([
+      bloque.capitulo.id,
+      ...bloque.trabajos.map((item) => item.partida.id)
+    ]);
+
+    onRequestDeleteCapitulo(
+      bloque.codigoCapitulo,
+      bloque.capitulo.titulo,
+      bloque.trabajos.length,
+      () => {
+        const remaining = documento.partidas.filter(
+          (item) => !idsToRemove.has(item.id)
+        );
+        const finalPartidas =
+          remaining.length > 0 ? remaining : [createBlankPartida()];
+        updateDocWithTotals({}, finalPartidas);
+      }
+    );
+  };
+
+  const renderPartidaCard = (item: PartidaConMeta) => {
+    const { partida, flatIndex, numeroEnGrupo, codigo } = item;
+    // Dentro de un capítulo se identifica por su código (ej. "Trabajo 02.01")
+    const trabajoLabel = `Trabajo ${codigo ?? numeroEnGrupo}`;
+    const canMoveUp = canMovePartida(flatIndex, 'up');
+    const canMoveDown = canMovePartida(flatIndex, 'down');
+
+    const cantidadDisplay =
+      partida.cantidad_input !== undefined
+        ? partida.cantidad_input
+        : partida.cantidad_texto ||
+          formatEditableDecimal(partida.cantidad);
+
+    const precioDisplay =
+      partida.precio_input !== undefined
+        ? partida.precio_input
+        : formatEditableDecimal(partida.precio_unitario);
+
+    const descuentoDisplay =
+      partida.descuento_input !== undefined
+        ? partida.descuento_input
+        : formatEditableDecimal(partida.descuento_porcentaje ?? 0);
+
+    const importeBrutoLinea = round2(
+      partida.cantidad * partida.precio_unitario
+    );
+    const ahorroDescuentoLinea = round2(
+      importeBrutoLinea - partida.subtotal
+    );
+    const tieneDescuentoLinea =
+      (partida.descuento_porcentaje ?? 0) > 0;
+
+    const cleanTitle = (partida.titulo || '').trim().toUpperCase();
+    const matchedFrequent =
+      cleanTitle.length >= 3
+        ? trabajosFrecuentes.find(
+            (t) => t.titulo.trim().toUpperCase() === cleanTitle
+          ) || null
+        : null;
+    const hasFrequentTextChanges = matchedFrequent
+      ? (partida.descripcion || '').trim() !==
+        (matchedFrequent.descripcion || '').trim()
+      : false;
+
+    return (
+      <div
+        key={partida.id}
+        className="rounded-xl border border-slate-300 bg-[#F8FAFC] p-4 space-y-3.5"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2.5">
+          <span className="text-base font-bold text-slate-800 tabular-nums">
+            {trabajoLabel}
+          </span>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setFrequentPickerTargetIndex(flatIndex)}
+              className="min-h-[48px] rounded-lg border border-slate-300 bg-white px-3.5 py-1.5 text-base font-semibold text-[#1B5E91] hover:bg-slate-50"
+            >
+              Elegir de trabajos frecuentes
+            </button>
+
+            {(canMoveUp || canMoveDown) && (
+              <>
+                <button
+                  type="button"
+                  disabled={!canMoveUp}
+                  onClick={() => handleMovePartida(flatIndex, 'up')}
+                  className="min-h-[48px] rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-base font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+                >
+                  Subir ↑
+                </button>
+
+                <button
+                  type="button"
+                  disabled={!canMoveDown}
+                  onClick={() => handleMovePartida(flatIndex, 'down')}
+                  className="min-h-[48px] rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-base font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+                >
+                  Bajar ↓
+                </button>
+              </>
+            )}
+
+            <button
+              type="button"
+              onClick={() =>
+                handleDeletePartidaClick(partida, flatIndex, trabajoLabel)
+              }
+              className="min-h-[48px] rounded-lg border border-slate-300 bg-white px-3.5 py-1.5 text-base font-semibold text-red-700 hover:bg-red-50"
+            >
+              Borrar trabajo
+            </button>
+          </div>
+        </div>
+
+        <div>
+          <label className="mb-1 block text-base font-semibold text-slate-700">
+            Título del trabajo
+          </label>
+          <input
+            type="text"
+            value={partida.titulo}
+            onChange={(e) =>
+              handlePartidaTextChange(flatIndex, 'titulo', e.target.value)
+            }
+            placeholder="PINTURA DE PAREDES ESCALERA"
+            className="min-h-[50px] w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-lg font-bold uppercase text-slate-900"
+          />
+        </div>
+
+        <div>
+          <label className="mb-1 block text-base font-semibold text-slate-700">
+            Descripción detallada
+          </label>
+          <textarea
+            rows={3}
+            value={partida.descripcion}
+            onChange={(e) =>
+              handlePartidaTextChange(
+                flatIndex,
+                'descripcion',
+                e.target.value
+              )
+            }
+            placeholder="Detalle de materiales, metros cuadrados o zonas..."
+            className="w-full rounded-lg border border-slate-300 bg-white p-3.5 text-lg leading-relaxed text-slate-900"
+          />
+        </div>
+
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+          <div>
+            <label className="mb-1 block text-base font-semibold text-slate-700">
+              Cantidad
+            </label>
+            <input
+              type="text"
+              inputMode="text"
+              autoComplete="off"
+              spellCheck={false}
+              value={cantidadDisplay}
+              onChange={(event) =>
+                handlePartidaNumberChange(
+                  flatIndex,
+                  'cantidad',
+                  event.target.value
+                )
+              }
+              onBlur={() =>
+                handlePartidaNumberBlur(flatIndex, 'cantidad')
+              }
+              placeholder="Ej: 1, 1 UD, 14 m2"
+              className="min-h-[50px] w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-lg font-bold text-slate-900 tabular-nums"
+            />
+          </div>
+
+          <div>
+            <label className="mb-1 block text-base font-semibold text-slate-700">
+              Precio (€)
+            </label>
+            <input
+              type="text"
+              inputMode="decimal"
+              value={precioDisplay}
+              onChange={(event) =>
+                handlePartidaNumberChange(
+                  flatIndex,
+                  'precio_unitario',
+                  event.target.value
+                )
+              }
+              onBlur={() =>
+                handlePartidaNumberBlur(flatIndex, 'precio_unitario')
+              }
+              placeholder="0,00"
+              className="min-h-[50px] w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-lg font-bold text-slate-900 tabular-nums"
+            />
+          </div>
+
+          <div>
+            <label className="mb-1 block text-base font-semibold text-slate-700">
+              Descuento (%)
+            </label>
+            <div className="relative">
+              <input
+                type="text"
+                inputMode="decimal"
+                value={descuentoDisplay}
+                onChange={(event) =>
+                  handlePartidaNumberChange(
+                    flatIndex,
+                    'descuento_porcentaje',
+                    event.target.value
+                  )
+                }
+                onBlur={() =>
+                  handlePartidaNumberBlur(
+                    flatIndex,
+                    'descuento_porcentaje'
+                  )
+                }
+                placeholder="0"
+                className="min-h-[50px] w-full rounded-lg border border-slate-300 bg-white pl-3.5 pr-8 py-2.5 text-lg font-bold text-slate-900 tabular-nums"
+              />
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-base font-bold text-slate-400"
+              >
+                %
+              </span>
+            </div>
+          </div>
+
+          {/* En el móvil va en su propia franja a todo el ancho para que el importe no se parta */}
+          <div className="col-span-2 flex flex-col justify-center rounded-lg border border-slate-300 bg-white px-3.5 py-2 md:col-span-1">
+            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+              Importe sin IVA
+            </span>
+            <span className="mt-0.5 whitespace-nowrap text-xl font-bold text-slate-900 tabular-nums md:whitespace-normal">
+              {formatCurrencyES(partida.subtotal)}
+            </span>
+            {tieneDescuentoLinea && ahorroDescuentoLinea > 0 && (
+              <span className="text-xs font-semibold text-emerald-700 tabular-nums">
+                Dto. {formatDiscountES(partida.descuento_porcentaje)} (-
+                {formatCurrencyES(ahorroDescuentoLinea)})
+              </span>
+            )}
+          </div>
+        </div>
+
+        {/* Guardado / actualización explícita en Trabajos Frecuentes (sin comparar precio) */}
+        {cleanTitle.length >= 3 &&
+          (savedFrequentPartidaId === partida.id ? (
+            <div className="pt-1">
+              <span className="text-sm font-semibold text-emerald-800">
+                {matchedFrequent
+                  ? 'Trabajo frecuente actualizado.'
+                  : 'Guardado en trabajos frecuentes.'}
+              </span>
+            </div>
+          ) : !matchedFrequent ? (
+            <div className="pt-1">
+              <button
+                type="button"
+                onClick={() => handleSavePartidaAsFrequent(partida)}
+                className="min-h-[44px] rounded-lg border border-slate-300 bg-white px-3.5 py-1.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                Guardar en trabajos frecuentes
+              </button>
+            </div>
+          ) : hasFrequentTextChanges ? (
+            <div className="pt-1 space-y-1">
+              <button
+                type="button"
+                onClick={() => handleSavePartidaAsFrequent(partida)}
+                className="min-h-[44px] rounded-lg border border-[#1B5E91] bg-white px-3.5 py-1.5 text-sm font-semibold text-[#1B5E91] hover:bg-slate-50"
+              >
+                Actualizar este trabajo frecuente
+              </button>
+              <p className="text-xs text-slate-500">
+                Si no lo pulsas, el cambio solo se aplicará a este documento.
+              </p>
+            </div>
+          ) : null)}
+      </div>
+    );
   };
 
   const filteredClientes = clientes.filter((cliente) => {
@@ -821,90 +1219,81 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
               ) : null)}
           </section>
 
-          {/* SECCIÓN TRABAJOS */}
+          {/* SECCIÓN TRABAJOS Y CAPÍTULOS */}
           <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-2xs space-y-5">
             <div className="border-b border-slate-200 pb-3">
               <h2 className="text-xl font-bold text-slate-900">
-                {isFactura ? 'Trabajos realizados' : 'Trabajos del presupuesto'} (
-                {documento.partidas.length})
+                {isFactura ? 'Trabajos realizados' : 'Trabajos del presupuesto'}{' '}
+                {docHasCapitulos
+                  ? `(${capitulosCount} ${
+                      capitulosCount === 1 ? 'capítulo' : 'capítulos'
+                    } · ${trabajosCount} ${
+                      trabajosCount === 1 ? 'trabajo' : 'trabajos'
+                    })`
+                  : `(${trabajosCount})`}
               </h2>
             </div>
 
-            <div className="space-y-4">
-              {documento.partidas.map((partida, index) => {
-                const cantidadDisplay =
-                  partida.cantidad_input !== undefined
-                    ? partida.cantidad_input
-                    : partida.cantidad_texto ||
-                      formatEditableDecimal(partida.cantidad);
+            <div className="space-y-5">
+              {bloquesPartidas.map((bloque, blockIndex) => {
+                // Trabajos sueltos (sin capítulo)
+                if (!bloque.capitulo || bloque.capituloFlatIndex === null) {
+                  return (
+                    <div key="sin-capitulo" className="space-y-4">
+                      {bloque.trabajos.map((item) => renderPartidaCard(item))}
+                      {docHasCapitulos && (
+                        <button
+                          type="button"
+                          onClick={handleAddBlankPartida}
+                          className="min-h-[48px] w-full rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-base font-semibold text-slate-800 hover:bg-slate-50"
+                        >
+                          + Añadir trabajo suelto
+                        </button>
+                      )}
+                    </div>
+                  );
+                }
 
-                const precioDisplay =
-                  partida.precio_input !== undefined
-                    ? partida.precio_input
-                    : formatEditableDecimal(partida.precio_unitario);
-
-                const descuentoDisplay =
-                  partida.descuento_input !== undefined
-                    ? partida.descuento_input
-                    : formatEditableDecimal(partida.descuento_porcentaje ?? 0);
-
-                const importeBrutoLinea = round2(
-                  partida.cantidad * partida.precio_unitario
-                );
-                const ahorroDescuentoLinea = round2(
-                  importeBrutoLinea - partida.subtotal
-                );
-                const tieneDescuentoLinea =
-                  (partida.descuento_porcentaje ?? 0) > 0;
-
-                const hasMultiplePartidas = documento.partidas.length > 1;
-                const cleanTitle = (partida.titulo || '').trim().toUpperCase();
-                const matchedFrequent =
-                  cleanTitle.length >= 3
-                    ? trabajosFrecuentes.find(
-                        (t) => t.titulo.trim().toUpperCase() === cleanTitle
-                      ) || null
-                    : null;
-                const hasFrequentTextChanges = matchedFrequent
-                  ? (partida.descripcion || '').trim() !==
-                    (matchedFrequent.descripcion || '').trim()
-                  : false;
+                const cap = bloque.capitulo;
+                const capFlatIndex = bloque.capituloFlatIndex;
+                const codigoCap = bloque.codigoCapitulo ?? '01';
+                const canMoveUp =
+                  capitulosCount > 1 && blockIndex > firstCapituloBlockIndex;
+                const canMoveDown =
+                  capitulosCount > 1 && blockIndex < bloquesPartidas.length - 1;
+                const tituloMayus = cap.titulo.trim().toUpperCase();
 
                 return (
                   <div
-                    key={partida.id}
-                    className="rounded-xl border border-slate-300 bg-[#F8FAFC] p-4 space-y-3.5"
+                    key={cap.id}
+                    className="rounded-xl border-2 border-[#1B5E91]/35 bg-slate-50/70 p-4 space-y-4"
                   >
-                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2.5">
-                      <span className="text-base font-bold text-slate-800 tabular-nums">
-                        Trabajo {index + 1}
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-300/80 pb-3">
+                      <span className="rounded-md bg-[#1B5E91] px-3 py-1 text-base font-bold uppercase tracking-wide text-white tabular-nums">
+                        Capítulo {codigoCap}
                       </span>
 
                       <div className="flex flex-wrap items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => setFrequentPickerTargetIndex(index)}
-                          className="min-h-[48px] rounded-lg border border-slate-300 bg-white px-3.5 py-1.5 text-base font-semibold text-[#1B5E91] hover:bg-slate-50"
-                        >
-                          Elegir de trabajos frecuentes
-                        </button>
-
-                        {hasMultiplePartidas && (
+                        {capitulosCount > 1 && (
                           <>
                             <button
                               type="button"
-                              disabled={index === 0}
-                              onClick={() => handleMovePartida(index, 'up')}
-                              className="min-h-[48px] rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-base font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+                              disabled={!canMoveUp}
+                              onClick={() =>
+                                handleMoveCapitulo(blockIndex, 'up')
+                              }
+                              className="min-h-[46px] rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-base font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40"
                             >
                               Subir ↑
                             </button>
 
                             <button
                               type="button"
-                              disabled={index === documento.partidas.length - 1}
-                              onClick={() => handleMovePartida(index, 'down')}
-                              className="min-h-[48px] rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-base font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+                              disabled={!canMoveDown}
+                              onClick={() =>
+                                handleMoveCapitulo(blockIndex, 'down')
+                              }
+                              className="min-h-[46px] rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-base font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40"
                             >
                               Bajar ↓
                             </button>
@@ -913,190 +1302,95 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
 
                         <button
                           type="button"
-                          onClick={() => handleDeletePartidaClick(partida, index)}
-                          className="min-h-[48px] rounded-lg border border-slate-300 bg-white px-3.5 py-1.5 text-base font-semibold text-red-700 hover:bg-red-50"
+                          onClick={() => handleDeleteCapituloClick(bloque)}
+                          className="min-h-[46px] rounded-lg border border-slate-300 bg-white px-3.5 py-1.5 text-base font-semibold text-red-700 hover:bg-red-50"
                         >
-                          Borrar trabajo
+                          Borrar capítulo
                         </button>
                       </div>
                     </div>
 
                     <div>
                       <label className="mb-1 block text-base font-semibold text-slate-700">
-                        Título del trabajo
+                        Nombre del capítulo
                       </label>
                       <input
                         type="text"
-                        value={partida.titulo}
+                        value={cap.titulo}
                         onChange={(e) =>
-                          handlePartidaTextChange(index, 'titulo', e.target.value)
+                          handlePartidaTextChange(
+                            capFlatIndex,
+                            'titulo',
+                            e.target.value
+                          )
                         }
-                        placeholder="PINTURA DE PAREDES ESCALERA"
+                        placeholder="Ej: MEDIOS AUXILIARES, FACHADA, PINTURA..."
                         className="min-h-[50px] w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-lg font-bold uppercase text-slate-900"
                       />
                     </div>
 
-                    <div>
-                      <label className="mb-1 block text-base font-semibold text-slate-700">
-                        Descripción detallada
-                      </label>
-                      <textarea
-                        rows={3}
-                        value={partida.descripcion}
-                        onChange={(e) =>
-                          handlePartidaTextChange(index, 'descripcion', e.target.value)
-                        }
-                        placeholder="Detalle de materiales, metros cuadrados o zonas..."
-                        className="w-full rounded-lg border border-slate-300 bg-white p-3.5 text-lg leading-relaxed text-slate-900"
-                      />
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-                      <div>
-                        <label className="mb-1 block text-base font-semibold text-slate-700">
-                          Cantidad
-                        </label>
-                        <input
-                          type="text"
-                          inputMode="text"
-                          autoComplete="off"
-                          spellCheck={false}
-                          value={cantidadDisplay}
-                          onChange={(event) =>
-                            handlePartidaNumberChange(
-                              index,
-                              'cantidad',
-                              event.target.value
-                            )
-                          }
-                          onBlur={() => handlePartidaNumberBlur(index, 'cantidad')}
-                          placeholder="Ej: 1, 1 UD, 14 m2"
-                          className="min-h-[50px] w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-lg font-bold text-slate-900 tabular-nums"
-                        />
+                    {bloque.trabajos.length === 0 ? (
+                      <p className="rounded-lg border border-dashed border-slate-300 bg-white px-4 py-4 text-center text-base text-slate-500">
+                        Este capítulo no tiene trabajos todavía. Pulsa el botón de abajo para añadir uno. Mientras esté vacío no saldrá en el PDF.
+                      </p>
+                    ) : (
+                      <div className="space-y-4">
+                        {bloque.trabajos.map((item) => renderPartidaCard(item))}
                       </div>
+                    )}
 
-                      <div>
-                        <label className="mb-1 block text-base font-semibold text-slate-700">
-                          Precio (€)
-                        </label>
-                        <input
-                          type="text"
-                          inputMode="decimal"
-                          value={precioDisplay}
-                          onChange={(event) =>
-                            handlePartidaNumberChange(
-                              index,
-                              'precio_unitario',
-                              event.target.value
-                            )
-                          }
-                          onBlur={() =>
-                            handlePartidaNumberBlur(index, 'precio_unitario')
-                          }
-                          placeholder="0,00"
-                          className="min-h-[50px] w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-lg font-bold text-slate-900 tabular-nums"
-                        />
-                      </div>
+                    <div className="space-y-3 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => handleAddPartidaToCapitulo(bloque)}
+                        className="min-h-[52px] w-full rounded-lg border-2 border-[#1B5E91] bg-white px-4 py-2.5 text-base font-bold text-[#1B5E91] hover:bg-blue-50/50"
+                      >
+                        + Añadir trabajo al Capítulo {codigoCap}
+                      </button>
 
-                      <div>
-                        <label className="mb-1 block text-base font-semibold text-slate-700">
-                          Descuento (%)
-                        </label>
-                        <div className="relative">
-                          <input
-                            type="text"
-                            inputMode="decimal"
-                            value={descuentoDisplay}
-                            onChange={(event) =>
-                              handlePartidaNumberChange(
-                                index,
-                                'descuento_porcentaje',
-                                event.target.value
-                              )
-                            }
-                            onBlur={() =>
-                              handlePartidaNumberBlur(
-                                index,
-                                'descuento_porcentaje'
-                              )
-                            }
-                            placeholder="0"
-                            className="min-h-[50px] w-full rounded-lg border border-slate-300 bg-white pl-3.5 pr-8 py-2.5 text-lg font-bold text-slate-900 tabular-nums"
-                          />
-                          <span
-                            aria-hidden="true"
-                            className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-base font-bold text-slate-400"
-                          >
-                            %
-                          </span>
-                        </div>
-                      </div>
-
-                      {/* En el móvil va en su propia franja a todo el ancho para que el importe no se parta */}
-                      <div className="col-span-2 flex flex-col justify-center rounded-lg border border-slate-300 bg-white px-3.5 py-2 md:col-span-1">
-                        <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                          Importe sin IVA
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-300 bg-white px-4 py-3 tabular-nums">
+                        <span className="text-base font-bold uppercase text-slate-800">
+                          Total Capítulo {codigoCap}
+                          {tituloMayus ? ` ${tituloMayus}` : ''}
                         </span>
-                        <span className="mt-0.5 whitespace-nowrap text-xl font-bold text-slate-900 tabular-nums md:whitespace-normal">
-                          {formatCurrencyES(partida.subtotal)}
+                        <span className="text-lg font-bold text-[#1B5E91]">
+                          {formatCurrencyES(bloque.subtotal)}
                         </span>
-                        {tieneDescuentoLinea && ahorroDescuentoLinea > 0 && (
-                          <span className="text-xs font-semibold text-emerald-700 tabular-nums">
-                            Dto. {formatDiscountES(partida.descuento_porcentaje)} (-
-                            {formatCurrencyES(ahorroDescuentoLinea)})
-                          </span>
-                        )}
                       </div>
                     </div>
-
-                    {/* Guardado / actualización explícita en Trabajos Frecuentes (sin comparar precio) */}
-                    {cleanTitle.length >= 3 &&
-                      (savedFrequentPartidaId === partida.id ? (
-                        <div className="pt-1">
-                          <span className="text-sm font-semibold text-emerald-800">
-                            {matchedFrequent
-                              ? 'Trabajo frecuente actualizado.'
-                              : 'Guardado en trabajos frecuentes.'}
-                          </span>
-                        </div>
-                      ) : !matchedFrequent ? (
-                        <div className="pt-1">
-                          <button
-                            type="button"
-                            onClick={() => handleSavePartidaAsFrequent(partida)}
-                            className="min-h-[44px] rounded-lg border border-slate-300 bg-white px-3.5 py-1.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
-                          >
-                            Guardar en trabajos frecuentes
-                          </button>
-                        </div>
-                      ) : hasFrequentTextChanges ? (
-                        <div className="pt-1 space-y-1">
-                          <button
-                            type="button"
-                            onClick={() => handleSavePartidaAsFrequent(partida)}
-                            className="min-h-[44px] rounded-lg border border-[#1B5E91] bg-white px-3.5 py-1.5 text-sm font-semibold text-[#1B5E91] hover:bg-slate-50"
-                          >
-                            Actualizar este trabajo frecuente
-                          </button>
-                          <p className="text-xs text-slate-500">
-                            Si no lo pulsas, el cambio solo se aplicará a este documento.
-                          </p>
-                        </div>
-                      ) : null)}
                   </div>
                 );
               })}
             </div>
 
-            <div className="pt-1">
-              <button
-                type="button"
-                onClick={handleAddBlankPartida}
-                className="min-h-[54px] w-full rounded-lg bg-[#1B5E91] px-5 py-3 text-lg font-bold text-white hover:bg-[#164d78]"
-              >
-                + Añadir otro trabajo
-              </button>
-            </div>
+            {docHasCapitulos ? (
+              <div className="pt-1">
+                <button
+                  type="button"
+                  onClick={handleAddCapitulo}
+                  className="min-h-[54px] w-full rounded-lg bg-[#1B5E91] px-5 py-3 text-lg font-bold text-white hover:bg-[#164d78]"
+                >
+                  + Añadir capítulo {String(capitulosCount + 1).padStart(2, '0')}
+                </button>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 gap-3 pt-1 sm:grid-cols-2">
+                <button
+                  type="button"
+                  onClick={handleAddBlankPartida}
+                  className="min-h-[54px] w-full rounded-lg bg-[#1B5E91] px-5 py-3 text-lg font-bold text-white hover:bg-[#164d78]"
+                >
+                  + Añadir otro trabajo
+                </button>
+                <button
+                  type="button"
+                  onClick={handleAddCapitulo}
+                  className="min-h-[54px] w-full rounded-lg border-2 border-[#1B5E91] bg-white px-5 py-3 text-lg font-bold text-[#1B5E91] hover:bg-blue-50/50"
+                >
+                  + Añadir capítulo 01
+                </button>
+              </div>
+            )}
           </section>
 
           {/* SECCIÓN IVA Y OBSERVACIONES */}
@@ -1153,10 +1447,10 @@ export const DocumentView: React.FC<DocumentViewProps> = ({
                 Observaciones al pie (opcional)
               </label>
               <textarea
-                rows={2}
+                rows={3}
                 value={documento.notas}
                 onChange={(e) => updateDocWithTotals({ notas: e.target.value })}
-                placeholder="Validez del presupuesto, referencias..."
+                placeholder="Validez del presupuesto, forma de pago, referencias..."
                 className="w-full rounded-lg border border-slate-300 bg-white p-3.5 text-lg text-slate-900"
               />
             </div>

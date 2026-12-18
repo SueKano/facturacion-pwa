@@ -14,6 +14,8 @@ const EXACT_MESSAGES: Record<DeleteTargetType, string> = {
   documento: '¿Estás seguro de que quieres borrar este documento? Esta acción es irreversible.',
   cliente: '¿Estás seguro de que quieres borrar este cliente? Esta acción es irreversible.',
   partida: '¿Estás seguro de que quieres borrar este trabajo? Esta acción es irreversible.',
+  capitulo:
+    '¿Estás seguro de que quieres borrar este capítulo y todos los trabajos que contiene? Esta acción es irreversible.',
   trabajo_frecuente:
     '¿Estás seguro de que quieres borrar este trabajo frecuente? Esta acción es irreversible.'
 };

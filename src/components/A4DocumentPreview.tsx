@@ -6,7 +6,11 @@ import {
   formatCurrencyES,
   formatDateES,
   formatDiscountES,
-  formatQuantityDisplay
+  formatQuantityDisplay,
+  getPartidasParaImprimir,
+  groupPartidasByCapitulo,
+  hasAnyCapitulo,
+  isCapituloPartida
 } from '../utils/formatters';
 import {
   downloadInstalvertPdf,
@@ -91,9 +95,16 @@ export const A4DocumentPreview: React.FC<A4DocumentPreviewProps> = ({
 
   const activeScale = isZoomed ? 1 : fitScale;
   const canToggleZoom = fitScale < 0.96;
-  const hasAnyDiscount = documento.partidas.some(
-    (partida) => (partida.descuento_porcentaje ?? 0) > 0
+
+  // Igual que en el PDF: los capítulos que aún no tienen trabajos no se muestran
+  const partidasImprimibles = getPartidasParaImprimir(documento.partidas);
+  const hasCapitulos = hasAnyCapitulo(partidasImprimibles);
+  const bloquesPartidas = groupPartidasByCapitulo(partidasImprimibles);
+  const hasAnyDiscount = partidasImprimibles.some(
+    (partida) =>
+      !isCapituloPartida(partida) && (partida.descuento_porcentaje ?? 0) > 0
   );
+  const totalTableCols = 4 + (hasCapitulos ? 1 : 0) + (hasAnyDiscount ? 1 : 0);
 
   const renderCompanyHeader = () => (
     <div className="flex flex-row items-center justify-between gap-6 border-b-2 border-[#1B5E91] pb-5">
@@ -300,6 +311,11 @@ export const A4DocumentPreview: React.FC<A4DocumentPreviewProps> = ({
                   <table className="w-full border-collapse text-left">
                     <thead>
                       <tr className="bg-[#1B5E91] text-white">
+                        {hasCapitulos && (
+                          <th className="w-16 py-2.5 px-2.5 text-left text-xs font-bold uppercase tracking-wider">
+                            Cód.
+                          </th>
+                        )}
                         <th className="py-2.5 px-3.5 text-xs font-bold uppercase tracking-wider">
                           Descripción de los trabajos
                         </th>
@@ -328,34 +344,86 @@ export const A4DocumentPreview: React.FC<A4DocumentPreviewProps> = ({
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-300">
-                      {documento.partidas.map((partida, index) => (
-                        <tr key={partida.id} className="bg-white">
-                          <td className="py-3 px-3.5 align-top">
-                            <p className="text-sm font-bold uppercase text-slate-900">
-                              {partida.titulo || `Trabajo ${index + 1}`}
-                            </p>
-                            {partida.descripcion && (
-                              <p className="mt-1 whitespace-pre-line text-sm leading-relaxed text-slate-700">
-                                {partida.descripcion}
-                              </p>
+                      {bloquesPartidas.map((bloque, blockIdx) => {
+                        const cap = bloque.capitulo;
+                        const capTitleUpper = cap?.titulo.trim().toUpperCase() || '';
+                        const capHeading = cap
+                          ? `CAPÍTULO ${bloque.codigoCapitulo}${
+                              capTitleUpper ? `  ${capTitleUpper}` : ''
+                            }`
+                          : '';
+                        const capTotalLabel = cap
+                          ? `TOTAL CAPÍTULO ${bloque.codigoCapitulo}${
+                              capTitleUpper ? ` ${capTitleUpper}` : ''
+                            }`
+                          : '';
+
+                        return (
+                          <React.Fragment key={cap ? cap.id : `bloque-${blockIdx}`}>
+                            {cap && (
+                              <tr className="bg-slate-200/80">
+                                <td
+                                  colSpan={totalTableCols}
+                                  className="py-2.5 px-3.5 text-sm font-bold uppercase tracking-wide text-slate-900"
+                                >
+                                  {capHeading}
+                                </td>
+                              </tr>
                             )}
-                          </td>
-                          <td className="py-3 px-2.5 text-right align-top text-sm font-medium text-slate-900 tabular-nums whitespace-nowrap">
-                            {formatQuantityDisplay(partida)}
-                          </td>
-                          <td className="py-3 px-3 text-right align-top text-sm text-slate-800 tabular-nums whitespace-nowrap">
-                            {formatCurrencyES(partida.precio_unitario)}
-                          </td>
-                          {hasAnyDiscount && (
-                            <td className="py-3 px-2.5 text-right align-top text-sm text-slate-700 tabular-nums whitespace-nowrap">
-                              {formatDiscountES(partida.descuento_porcentaje)}
-                            </td>
-                          )}
-                          <td className="py-3 px-3.5 text-right align-top text-sm font-bold text-slate-900 tabular-nums whitespace-nowrap">
-                            {formatCurrencyES(partida.subtotal)}
-                          </td>
-                        </tr>
-                      ))}
+
+                            {bloque.trabajos.map((item) => {
+                              const { partida, codigo, numeroEnGrupo } = item;
+                              return (
+                                <tr key={partida.id} className="bg-white">
+                                  {hasCapitulos && (
+                                    <td className="py-3 px-2.5 align-top text-xs font-bold text-slate-600 tabular-nums whitespace-nowrap">
+                                      {codigo || ''}
+                                    </td>
+                                  )}
+                                  <td className="py-3 px-3.5 align-top">
+                                    <p className="text-sm font-bold uppercase text-slate-900">
+                                      {partida.titulo || `Trabajo ${numeroEnGrupo}`}
+                                    </p>
+                                    {partida.descripcion && (
+                                      <p className="mt-1 whitespace-pre-line text-sm leading-relaxed text-slate-700">
+                                        {partida.descripcion}
+                                      </p>
+                                    )}
+                                  </td>
+                                  <td className="py-3 px-2.5 text-right align-top text-sm font-medium text-slate-900 tabular-nums whitespace-nowrap">
+                                    {formatQuantityDisplay(partida)}
+                                  </td>
+                                  <td className="py-3 px-3 text-right align-top text-sm text-slate-800 tabular-nums whitespace-nowrap">
+                                    {formatCurrencyES(partida.precio_unitario)}
+                                  </td>
+                                  {hasAnyDiscount && (
+                                    <td className="py-3 px-2.5 text-right align-top text-sm text-slate-700 tabular-nums whitespace-nowrap">
+                                      {formatDiscountES(partida.descuento_porcentaje)}
+                                    </td>
+                                  )}
+                                  <td className="py-3 px-3.5 text-right align-top text-sm font-bold text-slate-900 tabular-nums whitespace-nowrap">
+                                    {formatCurrencyES(partida.subtotal)}
+                                  </td>
+                                </tr>
+                              );
+                            })}
+
+                            {cap && (
+                              <tr className="bg-slate-50">
+                                <td
+                                  colSpan={totalTableCols - 1}
+                                  className="py-2.5 px-3.5 text-sm font-bold uppercase text-slate-900"
+                                >
+                                  {capTotalLabel}
+                                </td>
+                                <td className="py-2.5 px-3.5 text-right text-sm font-bold text-slate-900 tabular-nums whitespace-nowrap">
+                                  {formatCurrencyES(bloque.subtotal)}
+                                </td>
+                              </tr>
+                            )}
+                          </React.Fragment>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>

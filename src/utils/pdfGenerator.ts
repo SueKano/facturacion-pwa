@@ -5,7 +5,11 @@ import {
   formatCurrencyES,
   formatDateES,
   formatDiscountES,
-  formatQuantityDisplay
+  formatQuantityDisplay,
+  getPartidasParaImprimir,
+  groupPartidasByCapitulo,
+  hasAnyCapitulo,
+  isCapituloPartida
 } from './formatters';
 
 const PT_TO_MM = 0.3528;
@@ -382,11 +386,18 @@ export function createInstalvertPdf(documento: Documento, perfil: PerfilEmpresa)
     y += 9.5;
   }
 
-  const hasAnyDiscount = documento.partidas.some(
-    (partida) => (partida.descuento_porcentaje ?? 0) > 0
+  // Los capítulos que aún no tienen trabajos no salen en el PDF
+  const partidasImprimibles = getPartidasParaImprimir(documento.partidas);
+  const hasCapitulos = hasAnyCapitulo(partidasImprimibles);
+  const bloquesPartidas = groupPartidasByCapitulo(partidasImprimibles);
+  const hasAnyDiscount = partidasImprimibles.some(
+    (partida) =>
+      !isCapituloPartida(partida) && (partida.descuento_porcentaje ?? 0) > 0
   );
 
-  const colConceptoX = margin + 3;
+  const colCodigoX = margin + 2.5;
+  const codigoColWidth = hasCapitulos ? 13 : 0;
+  const colConceptoX = margin + 3 + codigoColWidth;
   const colCantX = hasAnyDiscount
     ? margin + contentWidth - 63
     : margin + contentWidth - 50;
@@ -402,6 +413,9 @@ export function createInstalvertPdf(documento: Documento, perfil: PerfilEmpresa)
     pdf.setTextColor(255, 255, 255);
     pdf.setFont('helvetica', 'bold');
     pdf.setFontSize(8.3);
+    if (hasCapitulos) {
+      pdf.text('CÓD.', colCodigoX, topY + 5.1);
+    }
     pdf.text('DESCRIPCIÓN DE LOS TRABAJOS', colConceptoX, topY + 5.1);
     pdf.text('CANT.', colCantX, topY + 5.1, { align: 'right' });
     pdf.text('PRECIO', colPrecioX, topY + 5.1, { align: 'right' });
@@ -420,64 +434,150 @@ export function createInstalvertPdf(documento: Documento, perfil: PerfilEmpresa)
 
   y = drawTableHeader(y);
 
-  const descMaxWidth = hasAnyDiscount ? contentWidth - 89 : contentWidth - 76;
+  const descMaxWidth =
+    (hasAnyDiscount ? contentWidth - 89 : contentWidth - 76) - codigoColWidth;
   const cantMaxWidth = hasAnyDiscount ? 20 : 22;
 
-  documento.partidas.forEach((partida, idx) => {
-    const titleText = (partida.titulo || `Trabajo ${idx + 1}`).toUpperCase();
-    const titleLines = pdf.splitTextToSize(titleText, descMaxWidth) as string[];
-    const descLines = partida.descripcion?.trim()
-      ? (pdf.splitTextToSize(partida.descripcion.trim(), descMaxWidth) as string[])
-      : [];
-    const cantLines = pdf.splitTextToSize(
-      formatQuantityDisplay(partida),
-      cantMaxWidth
-    ) as string[];
+  bloquesPartidas.forEach((bloque) => {
+    const cap = bloque.capitulo;
+    const capTitleUpper = cap?.titulo.trim().toUpperCase() || '';
 
-    const textBlockHeight =
-      titleLines.length * 4.3 +
-      (descLines.length > 0 ? descLines.length * 4 + 1.5 : 0) +
-      4.5;
-    const cantBlockHeight = cantLines.length * 4.3 + 4.5;
-    const rowHeight = Math.max(10, textBlockHeight, cantBlockHeight);
+    // Cabecera de capítulo (franja destacada a todo el ancho)
+    if (cap && bloque.codigoCapitulo) {
+      const capHeading = `CAPÍTULO ${bloque.codigoCapitulo}${
+        capTitleUpper ? `  ${capTitleUpper}` : ''
+      }`;
+      pdf.setFont('helvetica', 'bold');
+      pdf.setFontSize(9.5);
+      const capLines = pdf.splitTextToSize(capHeading, contentWidth - 7) as string[];
+      const capHeight = Math.max(8, capLines.length * 4.5 + 3.5);
 
-    if (y + rowHeight > pageHeight - 25) {
-      y = startNewPage(true);
+      // Evitar dejar una cabecera de capítulo huérfana al final de la página
+      const minSpaceNeeded = capHeight + (bloque.trabajos.length > 0 ? 16 : 8);
+      if (y + minSpaceNeeded > pageHeight - 25) {
+        y = startNewPage(true);
+      }
+
+      pdf.setFillColor(226, 232, 240);
+      pdf.setDrawColor(148, 163, 184);
+      pdf.setLineWidth(0.25);
+      pdf.rect(margin, y, contentWidth, capHeight, 'FD');
+
+      pdf.setTextColor(15, 23, 42);
+      pdf.setFont('helvetica', 'bold');
+      pdf.setFontSize(9.5);
+      pdf.text(capLines, margin + 3, y + 5.4);
+      y += capHeight;
     }
 
-    pdf.setDrawColor(180, 190, 205);
-    pdf.setLineWidth(0.25);
-    pdf.rect(margin, y, contentWidth, rowHeight, 'S');
+    // Partidas del bloque
+    bloque.trabajos.forEach((item) => {
+      const { partida, codigo, numeroEnGrupo } = item;
+      const titleText = (partida.titulo || `Trabajo ${numeroEnGrupo}`).toUpperCase();
+      pdf.setFont('helvetica', 'bold');
+      pdf.setFontSize(9);
+      const titleLines = pdf.splitTextToSize(titleText, descMaxWidth) as string[];
 
-    pdf.setTextColor(15, 23, 42);
-    pdf.setFont('helvetica', 'bold');
-    pdf.setFontSize(9);
-    pdf.text(titleLines, colConceptoX, y + 4.8);
-
-    if (descLines.length > 0) {
-      pdf.setTextColor(51, 65, 85);
       pdf.setFont('helvetica', 'normal');
       pdf.setFontSize(8.4);
-      pdf.text(descLines, colConceptoX, y + 4.8 + titleLines.length * 4.3 + 0.6);
-    }
+      const descLines = partida.descripcion?.trim()
+        ? (pdf.splitTextToSize(partida.descripcion.trim(), descMaxWidth) as string[])
+        : [];
 
-    pdf.setTextColor(15, 23, 42);
-    pdf.setFont('helvetica', 'normal');
-    pdf.setFontSize(9);
-    pdf.text(cantLines, colCantX, y + 5.5, { align: 'right' });
-    pdf.text(formatCurrencyES(partida.precio_unitario), colPrecioX, y + 5.5, {
-      align: 'right'
-    });
-    if (hasAnyDiscount) {
-      pdf.text(formatDiscountES(partida.descuento_porcentaje), colDtoX, y + 5.5, {
+      pdf.setFont('helvetica', 'normal');
+      pdf.setFontSize(9);
+      const cantLines = pdf.splitTextToSize(
+        formatQuantityDisplay(partida),
+        cantMaxWidth
+      ) as string[];
+
+      const textBlockHeight =
+        titleLines.length * 4.3 +
+        (descLines.length > 0 ? descLines.length * 4 + 1.5 : 0) +
+        4.5;
+      const cantBlockHeight = cantLines.length * 4.3 + 4.5;
+      const rowHeight = Math.max(10, textBlockHeight, cantBlockHeight);
+
+      if (y + rowHeight > pageHeight - 25) {
+        y = startNewPage(true);
+      }
+
+      pdf.setDrawColor(180, 190, 205);
+      pdf.setLineWidth(0.25);
+      pdf.rect(margin, y, contentWidth, rowHeight, 'S');
+
+      if (hasCapitulos && codigo) {
+        pdf.setTextColor(71, 85, 105);
+        pdf.setFont('helvetica', 'bold');
+        pdf.setFontSize(8.3);
+        pdf.text(codigo, colCodigoX, y + 4.8);
+      }
+
+      pdf.setTextColor(15, 23, 42);
+      pdf.setFont('helvetica', 'bold');
+      pdf.setFontSize(9);
+      pdf.text(titleLines, colConceptoX, y + 4.8);
+
+      if (descLines.length > 0) {
+        pdf.setTextColor(51, 65, 85);
+        pdf.setFont('helvetica', 'normal');
+        pdf.setFontSize(8.4);
+        pdf.text(descLines, colConceptoX, y + 4.8 + titleLines.length * 4.3 + 0.6);
+      }
+
+      pdf.setTextColor(15, 23, 42);
+      pdf.setFont('helvetica', 'normal');
+      pdf.setFontSize(9);
+      pdf.text(cantLines, colCantX, y + 5.5, { align: 'right' });
+      pdf.text(formatCurrencyES(partida.precio_unitario), colPrecioX, y + 5.5, {
         align: 'right'
       });
+      if (hasAnyDiscount) {
+        pdf.text(formatDiscountES(partida.descuento_porcentaje), colDtoX, y + 5.5, {
+          align: 'right'
+        });
+      }
+
+      pdf.setFont('helvetica', 'bold');
+      pdf.text(formatCurrencyES(partida.subtotal), colSubtotalX, y + 5.5, {
+        align: 'right'
+      });
+
+      y += rowHeight;
+    });
+
+    // Fila de cierre con el subtotal del capítulo
+    if (cap && bloque.codigoCapitulo) {
+      const capTotalLabel = `TOTAL CAPÍTULO ${bloque.codigoCapitulo}${
+        capTitleUpper ? ` ${capTitleUpper}` : ''
+      }`;
+      pdf.setFont('helvetica', 'bold');
+      pdf.setFontSize(9.2);
+      const totalLabelLines = pdf.splitTextToSize(
+        capTotalLabel,
+        contentWidth - 40
+      ) as string[];
+      const capFooterHeight = Math.max(8, totalLabelLines.length * 4.4 + 3.6);
+
+      if (y + capFooterHeight > pageHeight - 25) {
+        y = startNewPage(true);
+      }
+
+      pdf.setFillColor(248, 250, 252);
+      pdf.setDrawColor(148, 163, 184);
+      pdf.setLineWidth(0.3);
+      pdf.rect(margin, y, contentWidth, capFooterHeight, 'FD');
+
+      pdf.setTextColor(15, 23, 42);
+      pdf.setFont('helvetica', 'bold');
+      pdf.setFontSize(9.2);
+      pdf.text(totalLabelLines, margin + 3, y + 5.4);
+      pdf.text(formatCurrencyES(bloque.subtotal), colSubtotalX, y + 5.4, {
+        align: 'right'
+      });
+
+      y += capFooterHeight;
     }
-
-    pdf.setFont('helvetica', 'bold');
-    pdf.text(formatCurrencyES(partida.subtotal), colSubtotalX, y + 5.5, { align: 'right' });
-
-    y += rowHeight;
   });
 
   const drawNoteBox = (noteText: string | undefined) => {
