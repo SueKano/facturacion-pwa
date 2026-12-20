@@ -655,9 +655,20 @@ export const App: React.FC = () => {
         telefono: '',
         info_adicional: ''
       },
+      // Todo documento nuevo empieza ya con el Capítulo 01 y su primer trabajo
       partidas: [
         {
           id: generateUUID(),
+          tipo: 'capitulo',
+          titulo: '',
+          descripcion: '',
+          cantidad: 0,
+          precio_unitario: 0,
+          subtotal: 0
+        },
+        {
+          id: generateUUID(),
+          tipo: 'trabajo',
           titulo: '',
           descripcion: '',
           cantidad: 1,
